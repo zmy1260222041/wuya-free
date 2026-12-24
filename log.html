@@ -13,7 +13,7 @@ main{max-width:760px;margin:0 auto;padding:max(28px,env(safe-area-inset-top)) ma
 button,input{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer}
 :focus-visible{outline:2px solid var(--teal);outline-offset:3px;border-radius:6px}
 header{display:flex;align-items:baseline;justify-content:space-between;gap:16px}h1{font-size:20px;margin:0}h2{font-size:17px;margin:34px 0 4px}
-small,.dim{color:var(--dim);font-size:14px}.bad{color:var(--red)}
+small,.dim{color:var(--dim);font-size:14px}#bill{margin:6px 0 0}.bad{color:var(--red)}
 #gate{margin-top:18vh;text-align:center}#gate form{display:flex;gap:10px;justify-content:center;margin:22px 0 12px;flex-wrap:wrap}
 #gate input{width:min(280px,100%);height:46px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:light-dark(#fff,#211f1c)}
 #gate button{height:46px;padding:0 22px;border-radius:12px;background:var(--ink);color:var(--paper);font-weight:600}
@@ -45,6 +45,7 @@ ul{list-style:none;margin:12px 0 0;padding:0}#visits>li{border-top:1px solid var
     <header><h1>无涯 · 操作日志</h1><button id="out" class="dim">退出</button></header>
     <div class="chart"><div id="tip" hidden></div><div class="bars" id="bars" role="group" aria-label="最近 30 天，每天来了几人。点一天看那天"></div><div class="axis"><small id="a0"></small><small>每天来了几人</small><small>今天</small></div></div>
     <h2 id="day"></h2><small id="note"></small>
+    <p id="bill" class="dim" hidden></p>
     <div class="nums" id="nums"></div>
     <ul id="visits"></ul>
   </section>
@@ -92,9 +93,10 @@ function draw(r) {
   })); if (had) $('bars').querySelector(`[data-d="${had}"]`)?.focus({ preventScroll: true });
   $('a0').textContent = md(L[0]); $('day').textContent = name(day); const all = D.get(day), V = (r.visits || []).filter(v => dayOf(v.start) === day), who = f => new Set(V.filter(f).map(v => v.who)).size, err = V.reduce((n, v) => n + v.sum.err, 0);
   $('note').className = ''; $('note').textContent = [!V.length ? '' : V.length >= CUT ? `一共打开 ${all?.times ?? V.length} 次。下面只有最近 ${CUT} 次，除了“人来过”，数字也只算这些，其中出错 ${err} 次` : `一共打开 ${V.length} 次${err ? `，出错 ${err} 次` : '，没有出错'}`, day === T && r.used >= r.cap ? '今天已经记满，后面的没有记上' : ''].filter(Boolean).join('。');
+  const B = r.bill, yuan = n => '¥' + ((n || 0) / 1e6).toFixed(2), t = B?.today || {}; $('bill').hidden = day !== T || !B; if (B) $('bill').textContent = `${B.on ? `DeepSeek 今天花了 ${yuan(t.yuan)}，上限 ${yuan(B.cap)}，本月 ${yuan(B.month)}` : '还没填 DEEPSEEK_KEY，现在用的是免费模型'}。今天答了 ${t.all || 0} 次，新来 ${t.new || 0} 台设备${t.stop ? `，拦下 ${t.stop} 次` : ''}。北京时间早上 8 点算新的一天`;
   $('nums').hidden = !V.length; $('nums').replaceChildren(...[['人来过', V.length >= CUT && all ? all.people : who(() => 1)], ['人动了笔', who(v => v.sum.draw)], ['人开了对话', who(v => v.sum.on)], ['人回应了', who(v => v.sum.ans)]].map(([t, n]) => el('div', {}, el('b', { textContent: n }), el('span', { textContent: t }))));
   const old = new Map([...$('visits').children].map(li => [li.dataset.sid, li])), foc = document.activeElement?.closest?.('li[data-sid]')?.dataset.sid; for (const s of open) if (!V.some(v => v.sid === s)) open.delete(s);
-  $('visits').replaceChildren(...(V.length ? V.map(v => item(v, r.now, old.get(v.sid))) : [el('li', {}, el('p', { className: 'dim', textContent: r.visits ? '这天没有人来。' : '正在取' }))])); if (foc) $('visits').querySelector(`[data-sid="${foc}"] .row`)?.focus({ preventScroll: true });
+  $('visits').replaceChildren(...(V.length ? V.map(v => item(v, r.now, old.get(v.sid))) : [el('li', {}, el('p', { className: 'dim', textContent: r.visits ? (day === T && (t.all || t.new) ? '还没有收到操作记录：来的人很快就走了，或者关掉了记录。' : '这天没有人来。') : '正在取' }))])); if (foc) $('visits').querySelector(`[data-sid="${foc}"] .row`)?.focus({ preventScroll: true });
 }
 function item(v, at, old) {
   const s = v.sum, live = !s.away && at - v.last < 100e3, what = [s.draw && `画 ${s.draw} 笔`, s.on && (s.live ? `对话 ${span(s.live)}` : '开了对话'), s.ask && `问了 ${s.ask} 次`, s.ans && `回应 ${s.ans} 次`].filter(Boolean).join('，') || '只是打开看了看';

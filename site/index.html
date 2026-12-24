@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>无涯画板</title>
+<meta name="claude:search" content="无涯是一块可以几乎无限放大缩小的手绘画板，给 iPad 和 Apple Pencil 画思维导图、学新知识用。可以书写、擦除、套选、移动和旋转选中的部分；右下角一个按钮开关实时对话：打开后 AI 导师看你的图、听你说，找到思维跳跃和缺漏后不直接说破，而是在屏幕上写一行字问你。你动笔或说话它就安静看着，停住了才问要展示还是先放下，写「展示」或「放下」就行，没有别的面板。类似无限画布、白板、思维导图、概念画板、苏格拉底式辅导。白纸、浅色工具环、右下角圆形对话按钮。">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="无涯">
+<meta name="theme-color" content="#fdfdfb">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" media="print" onload="this.media='all'">
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L16.6 4a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8 4 20z"/><path d="M14.5 6.2l3.3 3.3"/></symbol>
+  <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M8.2 19.5L3.9 15.2a1.8 1.8 0 0 1 0-2.6l8.5-8.5a1.8 1.8 0 0 1 2.6 0l5 5a1.8 1.8 0 0 1 0 2.6l-7.8 7.8z"/><path d="M8 8.6l7.4 7.4M8.2 19.5H20"/></symbol>
+  <symbol id="i-lasso" viewBox="0 0 24 24"><path d="M12 4c5 0 8.8 2.6 8.8 6s-3.8 6-8.8 6-8.8-2.6-8.8-6S7 4 12 4z" stroke-dasharray="3.4 2.6"/><path d="M7.2 14.6c-1.6.6-2 2.4-.8 3.2s2.8 0 2.6-1.4M7 18c0 1.4-.6 2.4-2 3"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5L4 9l4 4"/><path d="M4 9h10a5.5 5.5 0 0 1 0 11h-3"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M16 5l4 4-4 4"/><path d="M20 9H10a5.5 5.5 0 0 0 0 11h3"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+
+<main id="stage" aria-label="画布">
+  <canvas id="view"></canvas><canvas id="fx"></canvas><canvas id="live"></canvas>
+</main>
+
+<header id="top">
+  <button id="bBoards" class="plain" aria-haspopup="dialog"><b id="boardName">无涯</b><svg><use href="#i-down"/></svg></button><span id="saved" role="status"></span>
+  <button id="bSet" class="icon" aria-label="设置"><svg><use href="#i-gear"/></svg></button>
+</header>
+
+<nav id="wheel" aria-label="工具环"></nav>
+
+<div id="empty" hidden><p>从中间写下一个主题，向外画</p><small>想不下去时，点角上的对话按钮</small></div>
+
+<div id="selbar" class="bar" hidden><button id="sDup">复制</button><button id="sDel">删除</button></div>
+<button id="lost" class="bar" hidden>内容不在屏幕上，点这里回去</button>
+
+<div id="ruler"><canvas id="rulerC" width="260" height="46" role="slider" tabindex="0" aria-label="缩放"></canvas></div>
+<div id="zoomMenu" class="bar" hidden><button data-z="fit">看全部</button><button data-z="one">100%</button><button data-z="deep">进下一层细节</button></div>
+
+<section id="line" aria-label="导师说的话"><p class="q" tabindex="0" role="button" hidden></p><p class="u" hidden></p><p class="a" hidden></p><small class="tip" hidden></small><form autocomplete="off" hidden><input id="ask" type="text" enterkeyhint="send" placeholder="打在这里，回车发送" aria-label="写给导师"></form><span class="sr" role="status"></span></section>
+<div id="toast" class="bar" role="status" hidden><span></span><button></button></div>
+
+<aside id="ai">
+  <span id="status" role="status"></span>
+  <button id="orb" type="button" aria-pressed="false" aria-label="实时对话" data-st="off"><i class="run"></i><i class="lit"></i><i class="face"></i><i class="glow"></i><span class="cap"><i class="body"></i><i class="pool"></i><i class="w w2"></i><i class="w w1"></i><i class="core"></i><i class="vox"><i></i><i></i><i></i><i></i><i></i></i><i class="roam"><i><i><i class="dot"></i></i></i></i><i class="dot"></i><i class="lid"><i></i><i></i><i></i></i></span></button>
+</aside>
+
+<dialog id="dBoards" aria-label="画板"><h2>画板</h2><button class="x icon" data-close aria-label="关闭"><svg><use href="#i-x"/></svg></button><ul id="boards"></ul>
+  <footer><button id="bImport" class="act">导入备份</button><input id="fImport" type="file" accept=".json,application/json" hidden></footer>
+</dialog>
+<dialog id="dSet" aria-label="设置"><h2>设置</h2><button class="x icon" data-close aria-label="关闭"><svg><use href="#i-x"/></svg></button><div id="setBody"></div></dialog>
+<script>
+// 更新到一半（有的文件是新的，有的还是缓存里的旧的）会打不开：清掉离线缓存重来一次，还不行就说一声。只管脚本，字体取不到不算
+addEventListener('error', e => { const n = document.getElementById('boardName'); if (n.textContent !== '无涯' || e.target !== window && e.target.tagName !== 'SCRIPT') return; try { if (navigator.onLine && !sessionStorage.wuyaAgain) { const go = () => location.reload(); sessionStorage.wuyaAgain = 1; caches.delete('wuya-shell-v1').then(go, go); return; } } catch { /* 这里没有离线缓存 */ } n.textContent = '没有打开，请刷新一次'; }, true);
+</script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>无涯 · 内容会去哪，存了什么</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#fdfdfb,#171715);--ink:light-dark(#1b1a18,#ece7db);--dim:light-dark(#6b6861,#a09b90);--teal:light-dark(#008b7f,#3fb3a8)}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.75 -apple-system,"PingFang SC","Noto Sans SC",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:640px;margin:0 auto;padding:max(40px,env(safe-area-inset-top)) 22px 72px}
+h1{font-size:24px;line-height:1.4;margin:0 0 8px}h2{font-size:18px;margin:34px 0 4px}p{margin:6px 0}ul{margin:6px 0;padding-left:22px}li{margin:4px 0}.dim{color:var(--dim);font-size:15px}a{color:var(--teal)}
+</style>
+</head>
+<body>
+<main>
+  <h1>内容会去哪，存了什么</h1>
+  <p class="dim">2026 年 12 月 24 日</p>
+
+  <h2>它是做什么的</h2>
+  <p>给想把知识想清楚的人画思维导图用。AI 导师主要靠提问帮你自己发现漏洞；你问它，或者让它展示，它也会直接说。它不替你写作业，也不能代替老师。</p>
+
+  <h2>导师的话由 AI 生成</h2>
+  <p>可能有错，仅供参考。重要的内容请自己核对。</p>
+
+  <h2>什么时候会发出去</h2>
+  <p>画面、你打的字和说的话，只有角上的对话按钮开着时才发，关掉就不发。画板本身一直只存在你的设备上。</p>
+  <ul>
+    <li><b>免费试用</b>：画面和你打的字，经过作者放在 Cloudflare 上的中转（在中国大陆以外），发给 DeepSeek，并带一个打乱的编号，让它把不同的人分开。它没有回应，或当天的额度用完时，再发给智谱，还不行就发给 Cloudflare 的模型。你说的话先由 Cloudflare 转成文字，再一起发。</li>
+    <li><b>用自己的 key</b>：直接发给你选的那一家。说的话，Gemini 和 OpenAI 自己听；用别家的，先由浏览器自带的听写（苹果或谷歌）转成文字。语音另外选了一家的，也会发给那一家。你填了中转地址的，会经过那里。key 只存在你的设备上，作者看不到。</li>
+    <li><b>字体</b>：手写体的字由谷歌提供。打开网页就会去取，和按钮开没开无关。它看得到你的网络地址，和用到了哪几组字（一组一二百个），看不到画面和整句话。</li>
+  </ul>
+  <p>这些公司怎么处理收到的内容，以它们自己的政策为准。DeepSeek 的政策说，去掉身份信息后，可能用来改进模型。</p>
+
+  <h2>中转存了什么</h2>
+  <p>不存画面、文字和声音。存的是：</p>
+  <ul>
+    <li><b>用了几次</b>：一串随机编号，和它用掉的次数。180 天没再来就删。</li>
+    <li><b>认出同一台设备</b>：打乱后的网络地址，加上哪种设备、屏幕大小。再加上这个网络用了几次。只用来防止有人反复领免费次数，留 30 天。</li>
+    <li><b>操作记录</b>：做了哪些操作、用了多久、有没有报错、哪种设备、从哪里打开，不含内容；靠另一串随机编号认出是同一台设备。打开网页就开始记，和按钮开没开无关，用自己 key 的人也一样。留 30 天，用来改进无涯。在设置里可以关掉，以前记下的会一起删。</li>
+  </ul>
+
+  <h2>请留意</h2>
+  <ul>
+    <li>别在画板上写姓名、证件号、学校、电话这类个人信息。</li>
+    <li>未满 18 岁，请在监护人同意后使用；未满 14 岁，请由监护人操作。</li>
+  </ul>
+
+  <h2>想问问题</h2>
+  <p>无涯由个人制作，和上面几家公司没有合作关系。<a href="https://github.com/zmy1260222041/wuya/issues" target="_blank" rel="noopener">在 GitHub 上留言</a>，那里是公开的，别写个人信息。</p>
+</main>
+</body>
+</html>

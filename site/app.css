@@ -1,0 +1,250 @@
+:root{color-scheme:light dark;--paper:light-dark(#fdfdfb,#171715);--ink:light-dark(#1b1a18,#ece7db);--dim:light-dark(#6b6861,#a09b90);--line:light-dark(#dcd9d1,#3a3833);
+--card:light-dark(#fff,#232220);--soft:light-dark(#f1efe9,#34322e);--press:light-dark(#e5e2da,#45423c);
+/* 青色只属于导师：正在想的问题、图上的圈、开着的对话。红字只给“会丢东西”和出错 */
+--red:light-dark(#b32a19,#f0705a);--cue:light-dark(#2f7371,#7cc4bf);--veil:color-mix(in srgb,var(--paper) 82%,transparent);
+--kai:"LXGW WenKai TC","Kaiti SC",STKaiti,KaiTi,serif;--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);
+--sh:0 1px 2px rgb(0 0 0/.12),0 8px 28px rgb(0 0 0/.14)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:var(--paper);color:var(--ink);font:16px/1.5 -apple-system,"PingFang SC","Noto Sans SC",system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+button,input,select{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;touch-action:manipulation;padding:0}
+button:focus-visible,input:focus-visible,select:focus-visible,canvas:focus-visible{outline:2.5px solid #3b7ddd;outline-offset:2px}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
+#stage{position:fixed;inset:0;touch-action:none;cursor:crosshair}
+#stage canvas{position:absolute;inset:0;touch-action:none}
+#fx,#live{pointer-events:none}
+
+/* 按下立刻有反应 */
+button:active{background:var(--press)}
+#top{position:fixed;top:calc(10px + var(--st));left:calc(14px + var(--sl));display:flex;gap:2px;align-items:center;max-width:calc(100vw - 28px);border-radius:14px;background:var(--veil)}
+.win #top{left:calc(78px + var(--sl));max-width:calc(100vw - 92px)}
+.lefty #top{left:auto;right:calc(14px + var(--sr))}
+.icon{width:46px;height:46px;flex:none;display:grid;place-items:center;border-radius:12px;color:var(--dim)}
+#bBoards{min-height:46px;padding:0 8px 0 12px;border-radius:12px;display:flex;align-items:center;gap:2px}
+#bBoards b{font:700 21px/1.2 var(--kai);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bBoards svg{width:20px;flex:none;color:var(--dim)}
+#saved{flex:none}#saved{margin-left:6px;color:var(--dim);font-size:13px;white-space:nowrap}#saved.bad{color:var(--red);font-weight:600}
+#empty{position:fixed;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none;color:var(--dim)}
+#empty p{font:25px/1.5 var(--kai);margin:0}#empty small{font-size:15px}
+
+/* 工具环：父元素是圆心处的一个点，里面都用极坐标摆放 */
+#wheel{position:fixed;left:0;top:0;width:0;height:0;z-index:3;transform-origin:0 0}
+#wheel *{touch-action:none}
+#wheel .disc{position:absolute;inset:-94px;border-radius:50%;background:radial-gradient(circle,light-dark(#e4e2dc,#3b3934) 0 48px,color-mix(in srgb,var(--card) 93%,transparent) 48.6px);box-shadow:var(--sh)}
+#wheel button{position:absolute}
+.slot span{position:absolute;left:var(--mx);top:var(--my);transform:translate(-50%,-50%);display:grid;justify-items:center;gap:1px}
+.slot em,.hub em{font:600 11.5px/1 -apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.slot svg{width:23px;height:23px}
+.slot[data-kind=pen] svg{width:32px;height:19px;stroke:var(--c);overflow:visible}
+.slot[data-kind=eraser] svg{width:21px;height:21px}
+.slot[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.slot[data-kind=pen][aria-pressed=true]{background:var(--c)}.slot[data-kind=pen][aria-pressed=true] svg{stroke:var(--paper)}
+.slot:disabled{opacity:.28}
+.slot:not([aria-pressed=true]):active,.slot:not([aria-pressed=true]):focus-visible{background:light-dark(#efede7,#3b3934)}
+.slot[aria-pressed=true]:focus-visible span{outline:2px solid var(--paper);outline-offset:2px;border-radius:4px}
+#wheel .hub{left:-44px;top:-44px;width:88px;height:88px;border-radius:50%;cursor:grab}
+.hub::before{content:"";position:absolute;inset:3px;border-radius:50%;background:conic-gradient(from -30deg,var(--palette));-webkit-mask:radial-gradient(circle,#0000 37.5px,#000 38px);mask:radial-gradient(circle,#0000 37.5px,#000 38px);opacity:0;transition:opacity .15s}
+.hub.pen::before{opacity:.85}
+.hub em{position:absolute;left:0;right:0;top:11px;font-size:13px}
+.hub i{position:absolute;left:50%;top:50%;width:32px;height:32px;margin:-13px 0 0 -16px;border-radius:50%}
+.hub i.eraser{border:2px solid var(--ink)}.hub i.lasso{border:2px dashed var(--ink);margin-top:-16px}
+.fan .petal{box-shadow:none;animation:petal .22s calc(var(--i)*18ms) backwards cubic-bezier(.2,.9,.3,1.2)}
+@keyframes petal{from{opacity:0;transform:translate(calc(-.3*var(--mx)),0) scale(.7)}}
+.petal[aria-checked=true]::after{content:"";position:absolute;left:var(--mx);top:var(--my);width:9px;height:9px;margin:-4.5px;border-radius:50%;background:var(--paper)}
+.petal.txt{background:color-mix(in srgb,var(--card) 95%,transparent)}.petal.txt span{position:absolute;left:var(--mx);top:var(--my);transform:translate(-50%,-50%);font-size:14px;white-space:nowrap}
+.petal.txt[aria-checked=true]{background:var(--ink);color:var(--paper);font-weight:600}.petal.txt::after{display:none}
+.petal:focus-visible{filter:brightness(1.25)}
+.fan .arc{position:absolute;background:color-mix(in srgb,var(--card) 93%,transparent);cursor:grab;outline:0}
+.arc svg{position:absolute;overflow:visible}.arc .w{fill:light-dark(#cfccc3,#57544c);stroke:none}.arc circle{fill:var(--ink);stroke:var(--card);stroke-width:3}
+.arc:focus-visible circle{stroke:#3b7ddd}
+
+.bar{background:var(--card);border-radius:18px;box-shadow:var(--sh)}
+.bar{position:fixed;z-index:4}
+.bar{display:flex;align-items:center;padding:5px;gap:2px;border-radius:16px}
+.bar button{min-height:48px;padding:0 15px;border-radius:11px;white-space:nowrap}
+.solid:active{opacity:.75}
+.red{color:var(--red);font-weight:600}
+#selbar{z-index:3;width:max-content;max-width:calc(100vw - 24px);flex-wrap:wrap}
+#lost{top:calc(66px + var(--st));left:50%;transform:translateX(-50%);width:max-content;padding:0 18px;min-height:48px}
+
+#ruler{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + var(--sb));touch-action:none;cursor:ew-resize}
+#ruler canvas{display:block;background:var(--veil);width:260px;height:46px;touch-action:none;border-radius:12px}
+#zoomMenu{z-index:8;left:50%;transform:translateX(-50%);bottom:calc(64px + var(--sb))}
+
+/* 导师说的每句话都在这里：没有底、没有边、没有按钮。字外面描一圈纸色，压在笔迹上也读得清；笔和手指直接穿过去 */
+#line{position:fixed;left:0;top:0;z-index:6;pointer-events:none;text-align:center;transition:opacity .16s linear}
+#line.aside{opacity:.14}#line.gone{opacity:0}
+#line p,#line .tip,#line input{margin:0;-webkit-text-stroke:12px var(--paper);paint-order:stroke fill;stroke-linejoin:round;overflow-wrap:anywhere}
+#line p{font:21px/1.5 var(--kai);white-space:pre-line;text-wrap:balance;transition:opacity .45s}
+#line p.offer{word-break:keep-all}
+#line p.long{text-align:left;width:fit-content;margin-inline:auto;text-wrap:pretty}
+#line .q~.a,#line .q~.u{margin-top:6px}#line .off{opacity:0}#line .yet{visibility:hidden}#line em{font-style:normal;color:var(--cue);white-space:nowrap}
+#line .u{color:var(--dim);font-size:17px;white-space:nowrap}
+#line .by{margin-left:.7em;color:var(--dim);font-size:12.5px;white-space:nowrap;-webkit-text-stroke-width:8px}
+#line .tip{display:block;margin-top:5px;color:var(--dim);font-size:14px;line-height:1.5}
+#line input{pointer-events:auto;display:block;width:100%;height:38px;margin-top:4px;padding:0;border:0;border-radius:0;background:none;text-align:center;font:17px/1.5 var(--kai);caret-color:var(--cue);-webkit-user-select:text;user-select:text}
+#line input:not(:focus){pointer-events:none}#line input:focus-visible{outline:0}#line input::placeholder{color:var(--dim)}#line :is(.q):focus-visible{outline:2.5px solid #3b7ddd;outline-offset:6px;border-radius:6px}
+.sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+#ai{position:fixed;right:calc(18px + var(--sr));bottom:calc(16px + var(--sb));z-index:5;display:flex;align-items:center;gap:8px;pointer-events:none}
+.lefty #ai{right:auto;left:calc(18px + var(--sl));flex-direction:row-reverse}
+#ai>button{pointer-events:auto}
+#status{color:var(--dim);font-size:15px;line-height:1}
+#status:not(:empty){background:var(--veil);padding:7px 9px;border-radius:9px}
+.sw{min-height:48px;width:100%;border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left}
+.sw i{flex:none;width:46px;height:28px;border-radius:14px;background:light-dark(#cbc8bf,#5a574f);position:relative;transition:background .15s}
+.sw i::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgb(0 0 0/.25);transition:transform .15s}
+.sw[aria-checked=true] i{background:var(--cue)}.sw[aria-checked=true] i::after{transform:translateX(18px)}
+#boards{list-style:none;margin:0;padding:0}
+#toast{left:50%;transform:translateX(-50%);bottom:max(calc(66px + var(--sb)),calc(10px + var(--kb,0px)));z-index:7;width:max-content;max-width:min(660px,calc(100vw - 32px));padding:5px 6px 5px 18px;gap:10px;min-height:50px}
+dialog>#toast{bottom:calc(24px + var(--sb));z-index:9}
+#toast button{flex:none;background:var(--soft);font-weight:600}
+
+dialog{border:0;border-radius:22px;padding:22px;width:min(540px,calc(100vw - 32px));max-height:min(86vh,760px);background:var(--card);color:var(--ink);box-shadow:0 20px 70px rgb(0 0 0/.35);overflow:auto;scroll-padding-top:64px;touch-action:pan-y}
+dialog::backdrop{background:rgb(0 0 0/.32)}
+dialog h2{font:700 27px/1.15 var(--kai);margin:0 0 14px}
+dialog footer{display:flex;gap:8px;align-items:center;margin-top:16px;flex-wrap:wrap}
+.act{min-height:48px;padding:0 17px;border-radius:13px;background:var(--soft)}
+.solid{background:var(--ink)!important;color:var(--paper);font-weight:600}
+dialog>h2{position:sticky;top:-22px;z-index:2;margin:-22px -22px 6px;padding:22px 22px 8px;background:var(--card)}dialog .x{position:sticky;top:-8px;float:right;z-index:3;margin:-53px -8px 0 0}
+#dBoards{width:min(760px,calc(100vw - 32px))}
+#boards{display:grid;align-items:start;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
+#boards li{position:relative;border-radius:14px}
+#boards .go{width:100%;text-align:left;border-radius:14px;padding:6px 6px 10px}
+#boards .pic{display:grid;place-items:center;aspect-ratio:3/2;border-radius:10px;border:1.5px solid var(--line);background:#fdfdfb center/cover no-repeat;margin-bottom:8px;color:var(--dim)}
+:root[data-dark] #boards .pic{filter:invert(.9) hue-rotate(180deg)}
+#boards .new .pic{border-style:dashed;background:none;filter:none!important}#boards .new svg{width:34px;height:34px}
+#boards [aria-current=true] .pic{border:2.5px solid var(--ink)}
+#boards b{display:block;font:700 19px/1.3 var(--kai);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 42px 0 4px}#boards small{display:block;color:var(--dim);font-size:13.5px;padding:0 42px 0 4px;line-height:1.4}
+#boards .more{position:absolute;right:2px;bottom:8px;z-index:1}
+#boards .menu{position:absolute;inset:6px 6px auto;aspect-ratio:3/2;border-radius:10px;background:var(--card);border:1.5px solid var(--line);display:grid;padding:4px;gap:2px;z-index:1}
+#boards .menu button{border-radius:8px;min-height:44px}
+#boards .gone{min-height:120px;display:grid;place-content:center;justify-items:center;gap:10px;background:var(--soft);text-align:center;padding:12px}
+#boards input{height:46px;margin:2px 0 0}
+.f{display:grid;grid-template-columns:104px 1fr;gap:4px 14px;align-items:center;margin-bottom:14px}
+.f small{grid-column:2;color:var(--dim);font-size:14px;line-height:1.45}.f small.ok{color:var(--cue);font-weight:600}.f small.bad{color:var(--red)}
+.f a{color:inherit;display:inline-block;padding:4px 0}
+.seg{display:flex;background:var(--soft);border-radius:12px;padding:3px}.seg button{flex:1;min-height:44px;padding:0 6px;border-radius:9px;color:var(--dim);line-height:1.25}
+.seg [aria-checked=true]{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgb(0 0 0/.18)}
+:root[data-dark] .seg [aria-checked=true]{background:#55524a}
+details{border-top:1.5px solid var(--line);margin-top:4px}details:last-child{border-bottom:0}
+summary{min-height:50px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;list-style:none;font-weight:600}summary::-webkit-details-marker{display:none}
+summary::after{content:"";width:9px;height:9px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 6px 4px;transition:transform .15s}details[open] summary::after{transform:rotate(225deg)}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:2px 0 14px}.keys dt{font-weight:600;white-space:nowrap}.keys dd{margin:0;color:var(--dim)}
+select{appearance:none;-webkit-appearance:none;padding-right:38px!important;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888377' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E") right 10px center/20px no-repeat!important;text-overflow:ellipsis}
+input[type=text],input[type=password],input[type=url],select{border:1.5px solid var(--line);background:var(--card);border-radius:11px;height:46px;padding:0 12px;width:100%;-webkit-user-select:text;user-select:text}
+#setBody h3{font-size:15px;font-weight:600;color:var(--dim);margin:26px 0 8px}#setBody h3:first-child{margin-top:0}
+.f.on{grid-template-columns:1fr;margin-bottom:8px}.f.on small{grid-column:1;margin-top:-4px}.why{color:var(--dim);font-size:14px;line-height:1.5;margin:0 0 18px}.why a{display:inline-block;padding:5px 0;color:inherit}
+@media(max-width:760px){#line p{font-size:18px}#line .u{font-size:16px}#line input{font-size:16px}#zoomMenu{bottom:calc(100px + var(--sb))}#lost{top:calc(256px + var(--st))}#toast{bottom:max(calc(100px + var(--sb)),calc(10px + var(--kb,0px)));width:calc(100vw - 32px);justify-content:space-between}#toast button{padding:0 13px}
+.bar button{padding:0 11px}#ruler{left:39%}.lefty #ruler{left:61%}#ruler canvas{width:150px}#boards{grid-template-columns:1fr 1fr;gap:8px}.f{grid-template-columns:1fr}.f small{grid-column:1}#bBoards b{max-width:calc(100vw - 250px)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* 实时对话开关：一枚白瓷旋钮。凹槽本身就是一个圆的对话气泡，中间刻着五道声纹。
+   关：素瓷，不亮。开：光先在槽里跑；接通后瓷面收成一颗光珠，露出底下的青釉。之后都由这颗光珠演：
+   静看＝停在碗底，听你说＝展开成那五道声纹，想＝在碗里滚，它说＝涨开、往外推波。
+   光一律从左上来。持续动的只有 transform；--lv 由脚本每秒写约 12 次，两次之间的过渡交给合成器，
+   各层快慢不同，就有了惯性。路径由圆弧等距偏移算出，别手改。 */
+@property --lv{syntax:"<number>";inherits:true;initial-value:0}
+#orb{--v:var(--lv);
+/* 槽底、瓷面、倒角、瓷帽：0 是背光一侧，1 是迎光一侧 */
+--g0:light-dark(#a39e92,#090908);--g1:light-dark(#cfcbc2,#1b1a18);
+--f0:light-dark(#f6f4f0,#211f1d);--f1:light-dark(#fff,#292724);
+--e0:light-dark(#fff,#575349);--e1:light-dark(#c4bfb4,#131211);
+--c0:light-dark(#e1dfd8,#37352f);--c1:light-dark(#efede8,#434039);
+/* 刻线填色和它的上下刃 */
+--k:light-dark(#6f6a62,#b3ada1);--k0:light-dark(#4d4942,#0d0d0c);--k1:light-dark(#fff,#5d584e);
+/* 青釉、槽里的光、光珠 */
+--p0:light-dark(#1f5856,#24625f);--p1:light-dark(#37857f,#4f9f99);
+--beam:light-dark(#7cc3bb,#8ad0c9);--head:light-dark(#1f7f79,#e6fffb);--hot:light-dark(#f3fffc,#ecfdf9);--h0:color-mix(in srgb,var(--hot) 0%,transparent);
+--spill:light-dark(rgb(47 140 132/.17),rgb(138 208 201/.15));
+--spring:linear(0,.29 9%,.72 20%,1.02 32%,1.09 42%,1.06 55%,.99 72%,.995 86%,1);
+position:relative;display:block;width:72px;height:72px;padding:0;border:0;border-radius:50%;isolation:isolate;box-shadow:var(--sh);touch-action:manipulation;transition:transform .3s var(--spring)}
+#orb,#orb[aria-pressed]{background:none}
+#orb *,#orb::before,#orb i::before,#orb i::after{position:absolute;inset:0;pointer-events:none}
+
+/* 槽底和槽里的光，都压在瓷面下面，只从缝里露出来，所以不用遮罩 */
+#orb::before,#orb .run,#orb .lit{content:"";inset:4px;border-radius:50%}
+#orb::before{background:linear-gradient(135deg,var(--g0) 25%,var(--g1) 75%)}
+#orb .run,#orb .lit{opacity:0;transition:opacity .25s}
+#orb .run{background:conic-gradient(#0000 35%,var(--beam) 75%,var(--head) 97%,#0000);animation:orb-run 1.1s linear infinite paused}
+#orb .lit{background:linear-gradient(135deg,color-mix(in srgb,var(--beam) 80%,var(--p0)) 25%,color-mix(in srgb,var(--beam) 80%,#fff) 75%)}
+
+/* 瓷面，槽口一道极细的倒角，和透进瓷里的一点光 */
+#orb .face::before{content:"";inset:4px;border-radius:50%;background:linear-gradient(135deg,var(--e1) 30%,var(--e0) 70%);clip-path:path(evenodd,"M32 0A32 32 0 1 1 32 64A32 32 0 1 1 32 0ZM9.14 33.31A22.9 22.9 0 1 1 18.8 50.71A3.6 3.6 0 0 0 14.08 51.22A2.3 2.3 0 0 1 10.08 49.8L9.14 33.31Z")}
+#orb .face::after{content:"";clip-path:path(evenodd,"M36 0A36 36 0 1 1 36 72A36 36 0 1 1 36 0ZM12.59 37.35A23.45 23.45 0 1 1 22.48 55.16A3.05 3.05 0 0 0 18.48 55.59A2.85 2.85 0 0 1 13.54 53.83L12.59 37.35Z");border-radius:50%;background:linear-gradient(135deg,var(--f0) 15%,var(--f1) 85%);
+box-shadow:inset .6px .6px .5px light-dark(#fff,#46433c),inset -.6px -.6px .6px light-dark(#e2dfd7,#151413)}
+#orb .glow{opacity:0;transition:opacity .3s;background:radial-gradient(circle,var(--spill) 23px,#0000 29px);clip-path:path(evenodd,"M36 0A36 36 0 1 1 36 72A36 36 0 1 1 36 0ZM12.59 37.35A23.45 23.45 0 1 1 22.48 55.16A3.05 3.05 0 0 0 18.48 55.59A2.85 2.85 0 0 1 13.54 53.83L12.59 37.35Z")}
+
+/* 瓷帽：关着凸出来，开着陷下去一点 */
+#orb .cap{transition:transform .36s var(--spring)}
+#orb .body::before{content:"";background:linear-gradient(135deg,var(--e0) 30%,var(--e1) 70%);clip-path:path("M14.54 37.23A21.5 21.5 0 1 1 23.61 53.57A5 5 0 0 0 17.04 54.27A0.9 0.9 0 0 1 15.48 53.72L14.54 37.23Z")}
+#orb .body::after{content:"";background:linear-gradient(135deg,var(--c0) 25%,var(--c1) 75%);clip-path:path("M15.13 37.2A20.9 20.9 0 1 1 23.95 53.08A5.6 5.6 0 0 0 16.6 53.87A0.3 0.3 0 0 1 16.08 53.68L15.13 37.2Z")}
+/* 青釉碗：左上被碗沿挡出一弯影，右下碗壁迎光亮一弯 */
+#orb .pool{opacity:0;transition:opacity .1s .26s;clip-path:path("M14.54 37.23A21.5 21.5 0 1 1 23.61 53.57A5 5 0 0 0 17.04 54.27A0.9 0.9 0 0 1 15.48 53.72L14.54 37.23Z");background:radial-gradient(circle at 37.6px 38px,#0000 19.6px,rgb(0 22 22/.44) 23px),radial-gradient(circle at 34.6px 34.2px,#0000 19.2px,color-mix(in srgb,var(--beam) 50%,#0000) 22.8px),radial-gradient(circle at 38px 39px,var(--p1),var(--p0) 23px)}
+#orb .lid{clip-path:circle(20.9px);background:linear-gradient(135deg,var(--c0) 25%,var(--c1) 75%);transition:transform .34s cubic-bezier(.3,0,.2,1),opacity .12s}
+#orb .lid i{clip-path:path("M24.4 34.6A1.2 1.2 0 0 1 26.8 34.6V37.4A1.2 1.2 0 0 1 24.4 37.4ZM29.6 31.6A1.2 1.2 0 0 1 32 31.6V40.4A1.2 1.2 0 0 1 29.6 40.4ZM34.8 28.2A1.2 1.2 0 0 1 37.2 28.2V43.8A1.2 1.2 0 0 1 34.8 43.8ZM40 31.6A1.2 1.2 0 0 1 42.4 31.6V40.4A1.2 1.2 0 0 1 40 40.4ZM45.2 34.6A1.2 1.2 0 0 1 47.6 34.6V37.4A1.2 1.2 0 0 1 45.2 37.4Z");background:var(--k);transition:background .2s}
+#orb .lid i:nth-child(1){background:var(--k1);transform:translate(.6px,.6px)}
+#orb .lid i:nth-child(2){background:var(--k0);transform:translate(-.35px,-.35px)}
+
+/* 光珠 */
+#orb .dot{inset:24px;border-radius:50%;background:radial-gradient(circle,var(--hot) 3px,color-mix(in srgb,var(--hot) 32%,#0000) 3.7px,var(--h0) 12px);opacity:0;transition:opacity .2s}
+#orb .cap>.dot{animation:orb-rest 2.4s cubic-bezier(.37,0,.63,1) infinite alternate paused}
+#orb .roam{transform:scale(0);transition:transform .4s cubic-bezier(.2,.8,.2,1)}
+#orb .roam>i{animation:orb-x 2.2s infinite paused}
+#orb .roam>i>i{animation:orb-y 2.9s .5s infinite paused}
+/* 展开成声纹：位置和刻着的五道一样，中间先动，两边跟上。盒子取整像素，动和停才一样粗 */
+#orb .vox i{inset:24px 34px;clip-path:inset(0 .7px round 1.3px/6px);background:var(--hot);opacity:0;transform:scaleY(.14);transition:transform .09s linear,opacity .16s}
+#orb .vox :is(:nth-child(2),:nth-child(4)){transition-duration:.15s,.16s}
+#orb .vox :is(:nth-child(1),:nth-child(5)){transition-duration:.22s,.16s}
+/* 涨开：珠子和两圈推出去的波，越往外越慢 */
+#orb .core{inset:23px;border-radius:50%;background:radial-gradient(circle at 42% 40%,var(--hot) 45%,color-mix(in srgb,var(--hot) 80%,var(--p1)) 72%);opacity:0;transform:scale(.24);transition:transform .1s linear,opacity .16s}
+#orb .w{inset:14px;border-radius:50%;background:radial-gradient(circle closest-side,var(--h0) 68%,color-mix(in srgb,var(--hot) 20%,#0000) 90%,var(--hot) 93%,var(--hot) 95.5%,var(--h0) 98.5%);opacity:0;transform:scale(.25);transition:transform .17s linear,opacity .2s}
+#orb .w2{transition-duration:.27s,.2s}
+
+/* 开 */
+#orb:not([data-st=off]){
+ .cap{transform:scale(.985)}
+ .lid i:nth-child(3){background:light-dark(#2b8780,#8ad0c9)}
+}
+#orb[data-st=connecting] .run{opacity:1;animation-play-state:running}
+#orb:not([data-st=off],[data-st=connecting]){
+ .lit,.glow,.pool{opacity:1}
+ .pool{transition:opacity .08s}
+ .lid{transform:scale(.16);opacity:0;transition:transform .34s cubic-bezier(.5,0,.2,1),opacity .1s .24s}
+}
+#orb[data-st=idle] .cap>.dot{opacity:1;animation-play-state:running}
+#orb[data-st=listening] .vox{
+ i{opacity:1}
+ :nth-child(1){transform:translateX(-10.4px) scaleY(calc(.13 + .3*var(--v)))}
+ :nth-child(2){transform:translateX(-5.2px) scaleY(calc(.17 + .62*var(--v)))}
+ :nth-child(3){transform:scaleY(calc(.24 + .88*var(--v)))}
+ :nth-child(4){transform:translateX(5.2px) scaleY(calc(.18 + .52*var(--v)))}
+ :nth-child(5){transform:translateX(10.4px) scaleY(calc(.13 + .36*var(--v)))}
+}
+#orb[data-st=thinking]{
+ .roam{transform:none}
+ .roam i{animation-play-state:running}
+ .roam .dot{opacity:1}
+}
+#orb[data-st=speaking]{
+ .core{opacity:1;transform:scale(calc(.4 + .4*var(--v)))}
+ .w1{opacity:.62;transform:scale(calc(.4 + .34*var(--v)))}
+ .w2{opacity:.34;transform:scale(calc(.45 + .52*var(--v)))}
+}
+/* 按下：瓷帽立刻沉下去 */
+#orb:active{transform:scale(.975);transition-duration:.06s}
+#orb:active .cap{transform:scale(.945);transition-duration:.06s}
+
+@keyframes orb-run{to{transform:rotate(1turn)}}
+@keyframes orb-rest{to{transform:scale(1.28)}}
+/* 两个方向各自简谐、周期不同，合起来像珠子在碗里滚 */
+@keyframes orb-x{0%,to{transform:none;animation-timing-function:cubic-bezier(.33,.52,.64,1)}25%{transform:translateX(11px);animation-timing-function:cubic-bezier(.36,0,.64,1)}75%{transform:translateX(-11px);animation-timing-function:cubic-bezier(.36,0,.67,.48)}}
+@keyframes orb-y{0%,to{transform:none;animation-timing-function:cubic-bezier(.33,.52,.64,1)}25%{transform:translateY(-10px);animation-timing-function:cubic-bezier(.36,0,.64,1)}75%{transform:translateY(10px);animation-timing-function:cubic-bezier(.36,0,.67,.48)}}
+
+/* 不要动效：每种状态一个静止的样子，音量也不跟 */
+@media (prefers-reduced-motion:reduce){
+ #orb{--v:.5}
+ #orb,#orb *{animation:none!important;transition-property:opacity!important;transition-duration:.15s!important;transition-delay:0s!important}
+ #orb .roam .dot{transform:translate(8px,-7px)}
+}

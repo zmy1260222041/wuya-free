@@ -1,12 +1,18 @@
 {
   "name": "wuya-free",
   "main": "index.js",
+  // 网页的文件。只有这几个路径经过中转，别的直接给文件，不占每天的请求次数
+  "assets": { "directory": "./site", "run_worker_first": ["/v1/*", "/log", "/log/*", "/status"] },
   "compatibility_date": "2026-07-01",
   "ai": { "binding": "AI" },
   "durable_objects": { "bindings": [{ "name": "METER", "class_name": "Meter" }, { "name": "LOG", "class_name": "Log" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Meter"] }, { "tag": "v2", "new_sqlite_classes": ["Log"] }],
   // 只有这个网页能用。多个地址用逗号隔开
   "vars": { "ALLOW_ORIGIN": "https://zmy1260222041.github.io" },
+  // 绑了自己的域名以后，这个网址也先留着：不写的话，下次部署会被自动关掉
+  "workers_dev": true,
+  // 旧版本、预览版另有网址，计数是空的：都关掉，不然新加的上限能从那里绕过去
+  "preview_urls": false,
   // 在 Cloudflare 后台加的上限，重新部署时不清掉
   "keep_vars": true,
   // 不留 Cloudflare 的请求日志：里面会有访客的网络地址。操作日志另存，见 meter.js

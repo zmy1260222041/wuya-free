@@ -1,27 +1,50 @@
 // 免费中转收什么、不收什么。单独成一个文件，方便在 Node 里测。
-/** 一次请求最多多大。speech：录音的 base64 长度，约 37 秒 */
-export const LIMIT = { bytes: 1_500_000, chars: 40_000, images: 3, turns: 24, tools: 12, out: 1200, speech: 1_600_000, log: 20_000 };
+/** 一次请求最多多大。chars 连导师的说明和工具一起算（那两样约 4000）。speech：录音的 base64 长度，约 37 秒 */
+export const LIMIT = { bytes: 1_500_000, chars: 16_000, images: 3, tools: 12, out: 1200, speech: 1_600_000, log: 20_000 };
 const ROLE = '你只为「无涯」手绘学习画板工作：看用户画的图，陪他把知识想清楚。与看图学习无关的要求一律不做，只回一句“我只能陪你看这张图”。';
 
 export class Bad extends Error { constructor(status, code, message, again) { super(message); Object.assign(this, { status, code, again }); } }
 
-/** 只留下认得的字段，别的一概丢掉 */
+/** 只收网页发来的那一种样子：导师的说明，加一条图和字。只留下认得的字段，别的一概丢掉 */
 export function tidy(b) {
-  const no = m => { throw new Bad(400, 'free_bad', m); }, list = Array.isArray(b?.messages) ? b.messages : no('没有内容'); let chars = 0, images = 0;
-  const str = s => { s = typeof s === 'string' ? s : ''; chars += s.length; return s; };
-  // 每一块、每个工具调用都按固定长度计：空的也要占模型的输入，不能塞几十万个进来还算 0 字
-  const part = p => (chars += 20, p?.type === 'image_url' ? (/^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(p.image_url?.url) ? (images++, { type: 'image_url', image_url: { url: p.image_url.url } }) : no('图片格式不对')) : { type: 'text', text: str(p?.text) });
-  const messages = list.map(m => {
-    const content = Array.isArray(m?.content) ? m.content.map(part) : str(m?.content);
-    if (m?.role === 'system' || m?.role === 'user') return { role: m.role, content };
-    if (m?.role === 'tool') return { role: 'tool', tool_call_id: str(m.tool_call_id), content };
-    if (m?.role === 'assistant') return { role: 'assistant', content, ...(m.tool_calls?.length && { tool_calls: m.tool_calls.map(c => (chars += 40, { id: str(c?.id), type: 'function', function: { name: str(c?.function?.name), arguments: str(c?.function?.arguments) } })) }) };
-    return no('角色不对');
-  });
-  const tools = (Array.isArray(b.tools) ? b.tools : []).map(t => ({ type: 'function', function: { name: str(t?.function?.name), description: str(t?.function?.description), parameters: t?.function?.parameters || { type: 'object', properties: {} } } })); chars += JSON.stringify(tools).length;
-  if (messages.length > LIMIT.turns || tools.length > LIMIT.tools || images > LIMIT.images || chars > LIMIT.chars) no('内容太长');
-  const sys = messages.filter(m => m.role === 'system').map(m => (typeof m.content === 'string' ? m.content : m.content.map(p => p.text || '').join('\n'))).join('\n');
-  return { messages: [{ role: 'system', content: ROLE + (sys ? '\n\n' + sys : '') }, ...messages.filter(m => m.role !== 'system')], tools, chars, images };
+  const no = m => { throw new Bad(400, 'free_bad', m); }, [sys, ask, more] = Array.isArray(b?.messages) ? b.messages : []; let chars = 0, images = 0, wide = 0;
+  const str = s => { s = typeof s === 'string' ? s : ''; chars += s.length; return s; }, heavy = s => { for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 127) wide++; return s; };
+  if (sys?.role !== 'system' || typeof sys.content !== 'string' || ask?.role !== 'user' || !Array.isArray(ask.content) || more) no('内容不对');
+  // 每一块都按固定长度计：空的也要占模型的输入，不能塞几十万个进来还算 0 字
+  const content = ask.content.map(p => (chars += 20, p?.type === 'image_url' ? (/^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(p.image_url?.url) ? (images++, { type: 'image_url', image_url: { url: p.image_url.url } }) : no('图片格式不对')) : { type: 'text', text: heavy(str(p?.text)) }));
+  const tools = (Array.isArray(b.tools) ? b.tools : []).map(t => ({ type: 'function', function: { name: str(t?.function?.name), description: str(t?.function?.description), parameters: t?.function?.parameters || { type: 'object', properties: {} } } })); chars += JSON.stringify(tools).length; str(sys.content);
+  if (tools.length > LIMIT.tools || images > LIMIT.images || chars > LIMIT.chars) no('内容太长');
+  return { messages: [{ role: 'system', content: ROLE + '\n\n' + sys.content }, { role: 'user', content }], tools, chars, images, wide };      // wide：他那段话里有几个汉字这样的字，生僻的一个要算三个 token
+}
+// 导师的说明和工具写在网页里，会写脚本的人能换成自己的，拿中转当免费的通用模型用。所以只认下面这些指纹：说明或工具改了一个字就不收。
+// 说明的放 TUTOR，工具的放 KNOWN：混在一起的话，拿一段工具当说明发来也能过。网页那头改了，test/free-rules.test.mjs 会报出新的指纹，加进来，旧的留着：别人开着的旧页面还要用。先更新中转，再更新网页
+const TUTOR = new Set(['1a8431582c3f8bca']), KNOWN = new Set(['5291ba8d716d7c67', 'b39d407bfc4cca42', 'a431b0710e90a648', '2b0e029ea24311f0', 'ac9cc7a27adc387d']);      // gap、drop、judge、point、go
+export const print = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)), 0, 8)].map(x => x.toString(16).padStart(2, '0')).join('');
+export const parts = b => [b.messages[0].content, ...(b.tools || []).map(t => JSON.stringify(t.function))];
+export const ours = async b => (await Promise.all(parts(b).map(print))).every((h, i) => (i ? KNOWN : TUTOR).has(h));
+
+/* ---------- DeepSeek 花多少钱 ---------- */
+// 单位是百万分之一元，正好是“每百万 token 几元”乘 token 数。价格 2026-12-24 查的：读入 1 元，读过的 0.02 元，写出 4 元；工作日北京时间 9–12 点、14–18 点翻倍。
+// 节假日不翻倍，这里照样按翻倍记：宁可多记
+export const busy = (t = new Date()) => { const h = t.getUTCHours(), d = t.getUTCDay(); return d > 0 && d < 6 && (h >= 1 && h < 4 || h >= 6 && h < 10); };
+/** 按开始还是按答完算，它没说：前后一分半钟里有一头落在贵的时段，就按贵的记 */
+const dear = (t = new Date()) => [-9e4, 0, 9e4].some(d => busy(new Date(+t + d)));
+const RATE = { miss: 1, hit: .02, out: 4 };
+/** 发之前先按最贵的占住，答完按 fee 算的退。不然一批同时发来的能一起冲过当天的上限 */
+export const guess = (q, t) => Math.ceil(((q.chars + q.wide * 2) * RATE.miss + q.images * 1100 + LIMIT.out * RATE.out) * (dear(t) ? 2 : 1));
+/** 按它报的用量算。没报或报得不对：null，就按占住的算 */
+export const fee = (u, t, from = t) => { const all = u?.prompt_tokens, out = u?.completion_tokens; if (!(all > 0) || !(out >= 0)) return null; const hit = Math.min(all, Math.max(0, +u.prompt_cache_hit_tokens || 0)); return Math.ceil(((all - hit) * RATE.miss + hit * RATE.hit + out * RATE.out) * (dear(t) || dear(from) ? 2 : 1)); };
+
+/* ---------- 认人 ---------- */
+/** 网络地址 → [同一户, 同一大片]。IPv6 一户至少有 /64，租台服务器常常给到 /48，所以两层都数。缩写的要先补全：2001:db8::1 和 2001:db8::2 是同一户 */
+export function nets(ip) {
+  ip = String(ip || '').toLowerCase(); const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(ip); if (v4) return [v4[1], v4[1]]; if (!ip.includes(':')) return [ip, ip];
+  const [a, b] = ip.split('::'), L = a ? a.split(':') : [], R = b ? b.split(':') : [], all = b === undefined ? L : [...L, ...Array(Math.max(0, 8 - L.length - R.length)).fill('0'), ...R], h = all.map(x => x.replace(/^0+(?=.)/, '')); return [h.slice(0, 4).join(':'), h.slice(0, 3).join(':') + '::'];
+}
+/** 这台设备的样子，只取无痕窗口和别的浏览器里也一样的两样：哪种设备、屏幕大小。时区不算：在设置里改一下就能再领一份。
+ *  Safari 的无痕窗口报的不是屏幕大小，而是网页那块的大小：横着拿时长边对得上，竖着拿时短边对得上，所以两条边各记一个，对上一个就算。iPhone 报的是固定的几种，没法比，不记大小 */
+export function looks(d) {
+  d ||= {}; const k = DEV.includes(d.k) ? d.k : '', side = v => (Number.isInteger(v) && v > 0 && v < 20000 ? v : 0), base = k + '|'; return k === 'iphone' ? [base] : [base + 's' + side(d.s), base + 'l' + side(d.l)];
 }
 
 /** 大约要花多少 neurons。gemma：每百万输入 9091、输出 27273；汉字约一个字一个 token；whisper：每分钟 47。输出按写满算，用不完再退：不然一批同时发来的能一起冲过上限 */
@@ -40,7 +63,8 @@ export const caf = wav => CAF + wav.slice(64);
 /** 后台填的数。0 是真的 0（先停掉），没填或填错才用默认的 */
 export const num = (v, d) => (v != null && String(v).trim() !== '' && +v >= 0 ? +v : d);
 /** 粘贴时多带的空格、引号不算 key 的一部分 */
-export const zkey = env => { const k = String(env.ZHIPU_KEY || '').trim().replace(/^["']|["']$/g, ''); return /^[\w.-]{20,}$/.test(k) ? k : ''; };
+const clean = v => { const k = String(v || '').trim().replace(/^["']|["']$/g, ''); return /^[\w.-]{20,}$/.test(k) ? k : ''; };
+export const zkey = env => clean(env.ZHIPU_KEY), dkey = env => clean(env.DEEPSEEK_KEY);
 /** 允许的网页：逗号隔开，漏写 https:// 也认 */
 export const origins = v => String(v || '').split(/[\s,]+/).filter(Boolean).map(s => { try { return new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s).origin; } catch { return ''; } }).filter(Boolean);
 /** 看日志的密码，站主在 Cloudflare 后台设。太短的不算：猜得出来 */
