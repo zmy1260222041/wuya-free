@@ -1,0 +1,14 @@
+{
+  "name": "wuya-free",
+  "main": "index.js",
+  "compatibility_date": "2026-07-01",
+  "ai": { "binding": "AI" },
+  "durable_objects": { "bindings": [{ "name": "METER", "class_name": "Meter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Meter"] }],
+  // 只有这个网页能用。多个地址用逗号隔开
+  "vars": { "ALLOW_ORIGIN": "https://zmy1260222041.github.io" },
+  // 在 Cloudflare 后台加的上限，重新部署时不清掉
+  "keep_vars": true,
+  // 不留请求日志：里面会有访客的网络地址
+  "observability": { "enabled": false }
+}

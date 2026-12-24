@@ -1,0 +1,13 @@
+{
+  "name": "wuya-free",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy" },
+  "devDependencies": { "wrangler": "^4.0.0" },
+  "cloudflare": {
+    "bindings": {
+      "ZHIPU_KEY": { "description": "智谱开放平台的 API key，在 [bigmodel.cn](https://bigmodel.cn/usercenter/proj-mgmt/apikeys) 免费申请。暂时没有就填 `none`，先只用 Cloudflare 自带的模型。" },
+      "ALLOW_ORIGIN": { "description": "无涯网页的地址，如 `https://me.github.io`。只有它能用这个中转。" }
+    }
+  }
+}
