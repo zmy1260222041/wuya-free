@@ -11,7 +11,7 @@ import { Ruler } from './ruler.js';
 import { freeId, loadCfg, noLog, saveCfg, VOICES } from './config.js';
 import { FREE_URL } from './free.js';
 import { Log, device } from './log.js';
-import { demoObjects } from './demo.js';
+import { DEMO, OLD, demoObjects, untouched } from './demo.js';
 import { Perceiver } from './ai/perceive.js';
 import { Layer } from './ai/layer.js';
 import { Assistant, OFFER } from './ai/session.js';
@@ -378,10 +378,11 @@ async function boot() {
   store.onError = saveFail; store.onSaved = savedOK;
   const L = await store.boards(), m = L.find(b => b.id === cfg.board) || L[0];
   if (noLog() === 'drop') dropLog();
-  if (m) { await openBoard(m); tell(() => { if (plat.where === 'tab' && store.durable && (TIPS.keep || 0) < 3 && board.objs.length) { TIPS.keep = (TIPS.keep || 0) + 1; saveC(); toast('在浏览器标签页里，久不打开，系统可能清掉画板。先备份，再添加到主屏幕用', '去备份', () => $('bBoards').click(), 12000); } }); }
+  const pen = () => Promise.race([document.fonts.load(`26px ${FONT}`, '第一性原理').catch(() => { }), new Promise(r => setTimeout(r, 1500))]);
+  if (m && await renew(m).catch(() => false)) { await pen(); await openBoard(m); showExample(); }
+  else if (m) { await openBoard(m); tell(() => { if (plat.where === 'tab' && store.durable && (TIPS.keep || 0) < 3 && board.objs.length) { TIPS.keep = (TIPS.keep || 0) + 1; saveC(); toast('在浏览器标签页里，久不打开，系统可能清掉画板。先备份，再添加到主屏幕用', '去备份', () => $('bBoards').click(), 12000); } }); }
   else {
-    await Promise.race([document.fonts.load(`26px ${FONT}`, '天空是蓝的').catch(() => { }), new Promise(r => setTimeout(r, 1500))]);
-    await newBoard('示例：天空为什么是蓝的', demoObjects()); showExample();
+    await pen(); await newBoard(DEMO.name, demoObjects()); showExample();
   }
   document.fonts.addEventListener('loadingdone', () => { for (const o of board.objs) if (o.k === 'text') relayout(o); rnd.bump(); });
   try { delete sessionStorage.wuyaAgain; } catch { /* 这里没有 */ }
@@ -392,11 +393,17 @@ function tell(next) {
   if (!log.live || cfg.logSeen) { log.start(); return next(); }
   toast('会记下你做了哪些操作、有没有报错，好改进它，用自己的 key 也一样。画面、文字和声音都不记，设置里可以关', '知道了', () => { cfg.logSeen = true; saveC(); next(); }, 0); log.start();
 }
+/** 上次开着的还是以前那张示例，一笔没动、导师也没问过：换成现在这张。动过的就是他自己的了，不碰。
+ *  换过以后，一个还开着旧版的窗口会把旧名字、旧问题写回来：图已经是现在这张的，只改回名字和问题 */
+async function renew(m) {
+  if (m.name !== OLD || /"state":"(?!held")|"kind":"write"/.test(m.ai || '')) return false; const L = await read(m.id), was = untouched(L); if (!was && !L.some(o => /^ex\d+$/.test(o.id))) return false;
+  if (was) store.write(m.id, demoObjects(), L.map(o => o.id)); Object.assign(m, { name: DEMO.name, cam: null, ai: '', pic: '' }); await store.saveBoard(m); return true;
+}
 function showExample() {
-  const look = () => toast('示例图：双指放大“大气分子”，里面还有两层', '画我自己的', () => { log.add('board', 0, 'new'); return newBoard('新画板'); }, 0);
+  const look = () => toast(DEMO.tip, '画我自己的', () => { log.add('board', 0, 'new'); return newBoard('新画板'); }, 0);
   tell(() => plat.where === 'tab' ? toast('先装再画：点浏览器的“分享”，选“添加到主屏幕”，以后从主屏幕打开。两边的画板不互通', '先在这里试试', look, 0) : look());
-  const P = perc.analyse(), by = t => [...P.nodes.values()].find(n => n.objs.some(o => o.text?.startsWith(t)))?.id, a = by('瑞利'), b = by('天空是蓝');
-  if (a && b) { ai.act.run({ name: 'gap', args: { kind: 'leap', nodes: [a, b], labels: ['瑞利散射', '天空是蓝的'], sure: 1, derivable: true, answer: '光的波长越短，被空气分子散射得越厉害（和波长的四次方成反比）。蓝光波长比红光短，所以从四面八方散射进眼睛的多是蓝光。', keys: ['波长越短', '四次方', '短波'], ok: '说到不同颜色的光被散射的程度不一样，蓝光更强', ask: '从「瑞利散射」到「天空是蓝的」，中间一步一步发生了什么？', hint: '红光和蓝光穿过同一团空气，遭遇会一样吗？这和你抬头看到的颜色有什么关系？' } }); }      // 只记下，不问：对话还关着。第一次打开就有得问，不用等
+  const P = perc.analyse(), nodes = DEMO.gap.labels.map(t => [...P.nodes.values()].find(n => n.objs.some(o => o.text === t))?.id);
+  if (nodes.every(Boolean)) ai.act.run({ name: 'gap', args: { ...DEMO.gap, nodes } });      // 只记下，不问：对话还关着。第一次打开就有得问，不用等
 }
 // 作为页面发布了新版本而重载时，保住还没发出去的字
 window.claude?.hot?.snapshot?.(() => ({ ask: line.input.value })); window.claude?.hot?.ready?.(d => { if (d?.ask && !line.input.value) line.input.value = d.ask; });
