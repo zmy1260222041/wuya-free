@@ -1,16 +1,17 @@
 // 免费试用的中转：别人打开网页、不填 key 就能用 AI。部署见同目录的 README.md。
 // key 只存在 Cloudflare 的加密变量里，绝不下发给网页。看图先用智谱的免费模型，它忙不过来或没配 key 时改用 Cloudflare 自带的；听写用 Cloudflare 自带的。
 // 不能当通用代理用：模型、长度、图片张数都由这里定死，前面再加一句“只做学习导师”。次数按人、按网络、全站三层封顶。
-import { DurableObject } from 'cloudflare:workers';
-import { Bad, LIMIT, caf, cost, heard, hearCost, num, origins, tidy, wav16, zkey } from './rules.js';
+import { Bad, LIMIT, acts, caf, cost, heard, hearCost, info, logKey, num, origins, tidy, wav16, zkey } from './rules.js';
+import { Log, Meter, today } from './meter.js';
+import PAGE from './log.html';
+export { Log, Meter };
 
 const BASE = 'https://open.bigmodel.cn/api/paas/v4', SIGHT = 'glm-4.6v-flash', SPARE = '@cf/google/gemma-4-26b-a4b-it', EAR = '@cf/openai/whisper-large-v3-turbo';
-const FIRST = 20_000, AGAIN = 1200;      // 多久还没开始回答就换一家；忙的时候等一下再试一次
+const FIRST = 13_000, AGAIN = 1200, SLOW = 30_000;      // 智谱一共等多久，还没开始回答就换一家；忙的时候等一下再试一次。SLOW：换的那家最多等多久。测试时用同名变量调小。加起来不能超过网页肯等的一分钟
 
 /** 每天的上限，可以在 Worker 的变量里改。neurons：Cloudflare 每天免费 10000，留一点余量，这样付费账号也不会因此扣钱 */
 const caps = env => ({ person: num(env.PER_PERSON, zkey(env) ? 60 : 30), net: num(env.PER_NETWORK, 300), all: num(env.PER_DAY, 2000), neurons: num(env.NEURONS, 9000), talk: num(env.TALK_SECONDS, 900) });
 const FAILS = 20;      // 没答成的退还次数，每人每天最多退这么多回：不然故意发必被拒的内容，就能一直占着智谱。全站最多退十倍
-const today = () => new Date().toISOString().slice(0, 10);
 const nap = ms => new Promise(r => setTimeout(r, ms));
 
 const daily = who => new Bad(429, who === 'you' ? 'free_you' : 'free_all', '今天的免费次数用完了');
@@ -18,8 +19,9 @@ const daily = who => new Bad(429, who === 'you' ? 'free_you' : 'free_all', '今�
 /** 智谱。null：忙、超时或连不上，换一家 */
 async function sight(q, env) {
   const body = JSON.stringify({ model: env.ZHIPU_MODEL || SIGHT, messages: q.messages, ...(q.tools.length && { tools: q.tools }), stream: true, max_tokens: LIMIT.out, thinking: { type: 'disabled' } });
+  const end = Date.now() + (+env.FIRST || FIRST);
   for (let i = 0; i < 2; i++) {
-    if (i) await nap(AGAIN); const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), FIRST);
+    if (i) await nap(AGAIN); const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), Math.max(0, end - Date.now()));
     try {
       const r = await fetch((env.ZHIPU_BASE || BASE).replace(/\/+$/, '') + '/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + zkey(env) }, body, redirect: 'manual', signal: ctl.signal });
       if (r.ok && r.headers.get('content-type')?.includes('event-stream')) return await begun(r.body);
@@ -35,7 +37,7 @@ async function begun(body) {
 }
 /** Cloudflare 自带的模型。一次拿到整段回答，再包成同样的流。返回 [流, 真正花的 neurons] */
 async function spare(q, env) {
-  const r = await env.AI.run(env.SPARE_MODEL || SPARE, { messages: q.messages, ...(q.tools.length && { tools: q.tools }), max_completion_tokens: LIMIT.out, chat_template_kwargs: { enable_thinking: false } });
+  let t; const r = await Promise.race([env.AI.run(env.SPARE_MODEL || SPARE, { messages: q.messages, ...(q.tools.length && { tools: q.tools }), max_completion_tokens: LIMIT.out, chat_template_kwargs: { enable_thinking: false } }), new Promise((_, no) => { t = setTimeout(() => no(Object.assign(new Error('等太久'), { slow: true })), +env.SLOW || SLOW); })]).finally(() => clearTimeout(t));
   const k = r?.choices?.[0], m = k?.message || { content: r?.response, tool_calls: r?.tool_calls }, calls = (m.tool_calls || []).map((c, index) => { const f = c.function || c; return { index, id: c.id || 'c' + index, type: 'function', function: { name: f.name, arguments: typeof f.arguments === 'string' ? f.arguments : JSON.stringify(f.arguments || {}) } }; });
   const u = r?.usage, spent = u?.prompt_tokens > 0 ? Math.ceil(u.prompt_tokens * .009091 + (u.completion_tokens || 0) * .027273) : Infinity;
   return [`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: m.content || '', ...(calls.length && { tool_calls: calls }) }, finish_reason: k?.finish_reason === 'length' ? 'length' : calls.length ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`, spent];
@@ -52,7 +54,7 @@ async function chat(req, env, meter, who, C) {
     let out = zkey(env) ? await sight(q, env) : null;
     if (!out) {
       const n = cost(q), full = await meter.take([['neurons', C.neurons, 'all']], n); if (full && !zkey(env)) throw daily('all'); if (full) throw new Bad(503, 'free_busy', '免费模型现在太忙');
-      try { const [text, spent] = await spare(q, env); out = text; if (Number.isFinite(spent)) await meter.give(['neurons'], n - spent, day); } catch (e) { await meter.give(['neurons'], n, day); console.log('Cloudflare', String(e?.message).slice(0, 200)); throw /\b(3036|4006)\b|daily free allocation/.test(e?.message) && !zkey(env) ? daily('all') : new Bad(503, 'free_busy', '免费模型现在太忙'); }
+      try { const [text, spent] = await spare(q, env); out = text; if (Number.isFinite(spent)) await meter.give(['neurons'], n - spent, day); } catch (e) { if (!e?.slow) await meter.give(['neurons'], n, day); console.log('Cloudflare', String(e?.message).slice(0, 200)); throw /\b(3036|4006)\b|daily free allocation/.test(e?.message) && !zkey(env) ? daily('all') : new Bad(503, 'free_busy', '免费模型现在太忙'); }
     }
     return new Response(out, { headers: { 'content-type': 'text/event-stream; charset=utf-8' } });
   } catch (e) { await refund(meter, who, mine.map(m => m[0]), 1, day); throw e; }      // 没答成的不算次数
@@ -74,35 +76,41 @@ async function hear(req, env, meter, who, C) {
     return Response.json({ text: heard(r?.text) }); }
   catch (e) { await meter.give(['neurons'], n, day); await refund(meter, who, L.map(m => m[0]), s, day); console.log('听写', String(e?.message).slice(0, 200)); throw new Bad(503, 'free_voice', '免费语音现在用不了'); }
 }
-/** 数次数。只存“今天谁用了几次”，第二天就删。网络地址不存原样：用当天随机的一串字打乱，那串字也只留一天 */
-export class Meter extends DurableObject {
-  constructor(ctx, env) { super(ctx, env); this.sql = ctx.storage.sql; this.sql.exec('CREATE TABLE IF NOT EXISTS used (day TEXT, what TEXT, n, PRIMARY KEY (day, what))'); }
-  day() { const d = today(); if (d !== this.today) { this.today = d; this.sql.exec('DELETE FROM used WHERE day <> ?', d); this.ctx.storage.setAlarm(Math.floor(Date.now() / 864e5 + 1) * 864e5 + 1000); } return d; }
-  /** 过了零点就删，不等下一个人来 */
-  alarm() { this.today = undefined; this.sql.exec('DELETE FROM used WHERE day <> ?', today()); }
-  /** list：[[名目, 上限, 超了算谁的]]。都没超才一起记上，返回 ''；有超的一个都不记，返回算谁的 */
-  take(list, n) { const d = this.day(); for (const [w, cap, who] of list) if ((this.sql.exec('SELECT n FROM used WHERE day = ? AND what = ?', d, w).toArray()[0]?.n || 0) + n > cap) return who; for (const [w] of list) this.sql.exec('INSERT INTO used VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET n = n + excluded.n', d, w, n); return ''; }
-  /** 网络地址 → 打乱后的编号。同一户的 IPv6 只算一个 */
-  async net(ip) {
-    const d = this.day(), s = () => this.sql.exec("SELECT n FROM used WHERE day = ? AND what = 'salt'", d).toArray()[0]?.n; if (!s()) this.sql.exec("INSERT INTO used VALUES (?, 'salt', ?)", d, crypto.randomUUID());
-    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s() + (ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip))); return [...new Uint8Array(h, 0, 9)].map(x => x.toString(16).padStart(2, '0')).join('');
-  }
-  /** 多退少补：n 为负是补记。day：占的那天；过了零点就不用退了 */
-  give(names, n, day) { const d = this.day(); if (day !== d) return; for (const w of names) this.sql.exec('UPDATE used SET n = MAX(0, n - ?) WHERE day = ? AND what = ?', n, d, w); }
+/** 操作日志：网页一批批送来做过的动作。只留下单子上有的（rules.js 的 ACTS）。没设密码就没人看得到，那就不记 */
+async function note(req, env, ip) {
+  const text = await read(req, LIMIT.log); let b; try { b = JSON.parse(text); } catch { throw new Bad(400, 'log_bad', '不是 JSON'); } if (!named(b?.id)) throw new Bad(400, 'log_bad', '缺少编号');
+  const log = env.LOG.get(env.LOG.idFromName('log')); if (b.off) { await log.forget(b.id); return new Response(null, { status: 204 }); }      // 他关掉了记录：以前的也删
+  const all = num(env.LOG_PER_DAY, 4000); if (!logKey(env) || !all) return Response.json({ on: false });
+  const now = Date.now(), ago = num(b.now, 0) - num(b.t0, 0), ev = acts(b.ev); if (!named(b.sid) || !Number.isInteger(b.k) || b.k < 0 || !(ago >= 0 && ago < 3 * 864e5)) throw new Bad(400, 'log_bad', '内容不对'); if (!ev.length) return Response.json({ on: true });
+  if (await log.add(ip, { id: b.id, sid: b.sid, k: b.k, start: now - ago, now, info: info(b.info), ev }, { all, net: Math.ceil(all / 3), person: Math.ceil(all / 10) })) throw new Bad(429, 'log_full', '今天记满了');
+  return Response.json({ on: true });
 }
+const same = async (a, b) => { const [x, y] = await Promise.all([a, b].map(async s => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))))); return x.reduce((d, v, i) => d | v ^ y[i], 0) === 0; };      // 比的是摘要，从快慢上猜不出对了几个字
+/** 站主看日志。密码是他在 Cloudflare 后台自己设的 LOG_KEY */
+async function look(req, env, ip) {
+  const key = logKey(env); if (!key) throw new Bad(404, 'log_off', '还没有设密码');
+  const text = await read(req, 2000); let q; try { q = JSON.parse(text); } catch { throw new Bad(400, 'log_bad', '不是 JSON'); }
+  const said = decodeURIComponent((req.headers.get('authorization') || '').replace(/^Bearer ?/, '')); if (!said) throw new Bad(401, 'log_key', '要密码');      // 刚打开、还没填，不算试错
+  const right = await same(said, key), r = await env.LOG.get(env.LOG.idFromName('log')).look(ip, right, { sid: String(q?.sid || ''), from: num(q?.from, 0), to: num(q?.to, 0), tz: Math.max(-864e5, Math.min(864e5, +q?.tz || 0)), days: !!q?.days });
+  if (r.no) throw r.no === 'wait' ? new Bad(429, 'log_wait', '试错太多次') : new Bad(401, 'log_key', '密码不对'); return Response.json({ ...r, now: Date.now(), cap: num(env.LOG_PER_DAY, 4000) });
+}
+const named = v => typeof v === 'string' && /^[\w-]{8,64}$/.test(v);
 
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), from = req.headers.get('origin'), ok = origins(env.ALLOW_ORIGIN), cors = { vary: 'Origin', 'cache-control': 'no-store' };
-    if (url.pathname === '/' && req.method === 'GET') return Response.json({ 无涯免费中转: '在运行', 智谱: zkey(env) ? '已配置' : '没有配置，只用 Cloudflare 自带的模型', 允许的网页: ok }, { headers: cors });      // 部署完打开看一眼
+    if (url.pathname === '/' && req.method === 'GET') return Response.json({ 无涯免费中转: '在运行', 智谱: zkey(env) ? '已配置' : '没有配置，只用 Cloudflare 自带的模型', 操作日志: logKey(env) ? `在记，打开 ${url.origin}/log 看` : '没有设密码 LOG_KEY，不记', 允许的网页: ok }, { headers: cors });      // 部署完打开看一眼
     const fail = e => Response.json({ error: { code: e.code, message: e.message } }, { status: e.status, headers: { ...cors, 'x-should-retry': 'false', 'retry-after': String(e.status === 429 ? Math.ceil((86400e3 - Date.now() % 86400e3) / 1000) : 60) } });
+    const ip = req.headers.get('cf-connecting-ip') || '', safe = async f => { try { return await f(); } catch (e) { if (!(e instanceof Bad)) console.log('出错', String(e?.message).slice(0, 200)); return fail(e instanceof Bad ? e : new Bad(503, 'free_busy', '免费模型现在用不了')); } };
+    if (url.pathname === '/log' && req.method === 'GET') { const n = crypto.randomUUID(); return new Response(PAGE.replaceAll('NONCE', n), { headers: { ...cors, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${n}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', 'x-content-type-options': 'nosniff' } }); }
+    if (url.pathname === '/log/read' && req.method === 'POST') { const r = await (from === url.origin ? safe(() => look(req, env, ip)) : fail(new Bad(403, 'free_origin', '只能在日志页里看'))); r.headers.set('cache-control', 'no-store'); return r; }
     if (!from || !ok.includes(from)) return fail(new Bad(403, 'free_origin', '这个中转只给指定的网页用'));
     cors['access-control-allow-origin'] = from; cors['access-control-expose-headers'] = 'retry-after, x-should-retry';
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type, x-wuya-id', 'access-control-max-age': '7200' } });
+    if (req.method === 'POST' && url.pathname === '/v1/log') { const r = await safe(() => note(req, env, ip)); for (const k in cors) r.headers.set(k, cors[k]); return r; }      // 编号写在内容里，不用自定义的头：浏览器不必先问一遍，关掉页面的那一刻也送得出来
     const act = req.method === 'POST' && { '/v1/chat/completions': chat, '/v1/transcribe': hear }[url.pathname]; if (!act) return fail(new Bad(404, 'free_bad', '没有这个接口'));
-    const id = req.headers.get('x-wuya-id') || ''; if (!/^[\w-]{8,64}$/.test(id)) return fail(new Bad(400, 'free_bad', '缺少编号')); if (+req.headers.get('content-length') > LIMIT.speech) return fail(new Bad(413, 'free_bad', '内容太长'));
+    const id = req.headers.get('x-wuya-id') || ''; if (!named(id)) return fail(new Bad(400, 'free_bad', '缺少编号')); if (+req.headers.get('content-length') > LIMIT.speech) return fail(new Bad(413, 'free_bad', '内容太长'));
     const meter = env.METER.get(env.METER.idFromName('all'));
-    try { const r = await act(req, env, meter, { id, net: await meter.net(req.headers.get('cf-connecting-ip') || '') }, caps(env)); for (const k in cors) r.headers.set(k, cors[k]); return r; }
-    catch (e) { if (!(e instanceof Bad)) console.log('出错', String(e?.message).slice(0, 200)); return fail(e instanceof Bad ? e : new Bad(503, 'free_busy', '免费模型现在用不了')); }
+    const r = await safe(async () => act(req, env, meter, { id, net: await meter.net(ip) }, caps(env))); for (const k in cors) r.headers.set(k, cors[k]); return r;
   },
 };

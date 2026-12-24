@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>无涯 · 操作日志</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#fdfdfb,#171715);--ink:light-dark(#1b1a18,#ece7db);--dim:light-dark(#6b6861,#a09b90);--line:light-dark(#e4e1d9,#33312c);--soft:light-dark(#f1efe9,#26241f);--teal:light-dark(#008b7f,#3fb3a8);--red:light-dark(#b32a19,#f0705a)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 -apple-system,"PingFang SC","Noto Sans SC",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:760px;margin:0 auto;padding:max(28px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) 64px max(20px,env(safe-area-inset-left))}
+button,input{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--teal);outline-offset:3px;border-radius:6px}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:16px}h1{font-size:20px;margin:0}h2{font-size:17px;margin:34px 0 4px}
+small,.dim{color:var(--dim);font-size:14px}.bad{color:var(--red)}
+#gate{margin-top:18vh;text-align:center}#gate form{display:flex;gap:10px;justify-content:center;margin:22px 0 12px;flex-wrap:wrap}
+#gate input{width:min(280px,100%);height:46px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:light-dark(#fff,#211f1c)}
+#gate button{height:46px;padding:0 22px;border-radius:12px;background:var(--ink);color:var(--paper);font-weight:600}
+#gate ol{text-align:left;max-width:440px;margin:20px auto;padding-left:22px}#gate li{margin:6px 0}code{background:var(--soft);padding:1px 6px;border-radius:5px;font-size:.92em}
+.chart{position:relative;margin-top:22px}.bars{display:flex;height:132px;border-bottom:1px solid var(--line)}
+.bars button{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;padding:0 1px;outline-offset:-2px}
+.bars i{display:block;width:100%;max-width:18px;border-radius:4px 4px 0 0;background:var(--teal);opacity:.42;transition:opacity .15s}.bars b{font-size:13px;line-height:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.bars button:hover i,.bars button:focus-visible i{opacity:.72}.bars [aria-pressed=true] i{opacity:1}.bars .zero i{height:3px;border-radius:0;background:var(--dim);opacity:0}.bars .zero:hover i,.bars .zero[aria-pressed=true] i{opacity:1}
+.axis{display:flex;justify-content:space-between;margin-top:6px}
+#tip{position:absolute;top:-6px;transform:translate(-50%,-100%);background:var(--ink);color:var(--paper);padding:5px 11px;border-radius:9px;font-size:13px;white-space:nowrap;pointer-events:none;z-index:2}
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0 6px}.nums b{display:block;font-size:30px;line-height:1.2;font-weight:600;font-variant-numeric:tabular-nums}.nums span{color:var(--dim);font-size:14px}
+ul{list-style:none;margin:12px 0 0;padding:0}#visits>li{border-top:1px solid var(--line)}#visits>li:last-child{border-bottom:1px solid var(--line)}
+.row{display:grid;grid-template-columns:58px 1fr auto;gap:0 12px;width:100%;text-align:left;padding:13px 0;align-items:baseline}.row time{font-variant-numeric:tabular-nums;color:var(--dim)}.row span{min-width:0}.row b{font-weight:600}.row small{display:block}.row .live{white-space:nowrap;color:var(--teal);font-weight:600}
+.row::after{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:rotate(45deg);align-self:center;margin-right:4px;transition:transform .15s}.row[aria-expanded=true]::after{transform:rotate(225deg)}
+.steps{margin:0 0 18px 70px;padding-left:16px;border-left:2px solid var(--line)}.steps li{display:grid;grid-template-columns:62px 1fr;gap:10px;padding:3px 0;font-size:15px}.steps time{color:var(--dim);font-variant-numeric:tabular-nums}
+@media(max-width:520px){.steps{margin-left:4px}.nums b{font-size:25px}.nums{gap:8px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <section id="gate" hidden>
+    <h1>无涯 · 操作日志</h1>
+    <form><input type="password" id="key" autocomplete="current-password" placeholder="你设的密码" aria-label="密码"><button>打开</button></form>
+    <p id="say" class="dim" role="status"></p>
+    <div id="how" hidden><p>还没有设密码，所以现在什么都没有记。</p><ol><li>打开 Cloudflare 后台，进入 <code>wuya-free</code> 这个 Worker。</li><li>设置 → 变量和机密 → 添加，类型选“密钥”，名称填 <code>LOG_KEY</code>，值填一个你自己想的密码，至少 10 个字符。</li><li>点“部署”，等一分钟，再刷新这一页。</li></ol></div>
+  </section>
+  <section id="book" hidden>
+    <header><h1>无涯 · 操作日志</h1><button id="out" class="dim">退出</button></header>
+    <div class="chart"><div id="tip" hidden></div><div class="bars" id="bars" role="group" aria-label="最近 30 天，每天来了几人。点一天看那天"></div><div class="axis"><small id="a0"></small><small>每天来了几人</small><small>今天</small></div></div>
+    <h2 id="day"></h2><small id="note"></small>
+    <div class="nums" id="nums"></div>
+    <ul id="visits"></ul>
+  </section>
+</main>
+<script nonce="NONCE">
+const $ = i => document.getElementById(i), el = (t, p = {}, ...c) => { const e = Object.assign(document.createElement(t), p); e.append(...c); return e; }, DAY = 864e5, tz = -new Date().getTimezoneOffset() * 6e4, K = 'wuya.log';
+const now = () => Date.now(), dayOf = t => Math.floor((t + tz) / DAY), pad = n => String(n).padStart(2, '0'), date = d => new Date(d * DAY), md = d => `${date(d).getUTCMonth() + 1}月${date(d).getUTCDate()}日`, name = d => { const k = dayOf(now()) - d; return (k === 0 ? '今天，' : k === 1 ? '昨天，' : '') + md(d); };
+const clock = (t, s) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}${s ? ':' + pad(d.getSeconds()) : ''}`; };
+const span = ms => { const s = Math.round(ms / 1000); return s < 60 ? `${Math.max(1, s)} 秒` : s < 3600 ? `${Math.round(s / 60)} 分钟` : `${Math.floor(s / 3600)} 小时 ${Math.round(s % 3600 / 60)} 分`; }, sec = ms => (ms < 9950 ? (ms / 1000).toFixed(1) : Math.round(ms / 1000)) + ' 秒';
+let key = '', day = dayOf(now()), open = new Set(), last = null, turn = 0; try { key = localStorage[K] || ''; } catch { /* 这次开着时先用着 */ }
+
+const DEV = { ipad: 'iPad', iphone: 'iPhone', mac: 'Mac', win: 'Windows', android: '安卓', linux: 'Linux' }, WHERE = { app: '主屏幕 App', tab: '浏览器' };
+const TOOL = { pen: '画笔', eraser: '橡皮', lasso: '套选' }, BY = { pen: ' Pencil ', touch: '手指', mouse: '鼠标' }, BRAIN = { free: '免费试用', gemini: '自己的 Gemini key', openai: '自己的 OpenAI key', anthropic: '自己的 Claude key', compat: '自己的其他平台 key' };
+const BOARD = { new: '新建了一张画板', open: '换到另一张画板', remove: '删除了一张画板', rename: '给画板改名', backup: '把画板备份到文件', import: '导入了一张画板' };
+const CALL = { look: '导师在后台看了一遍图', guide: '导师看图，找要问的', read: '导师看了刚写的回答', check: '导师听了刚说的回答', reply: '导师回了一句', delegate: '导师回了一句', hear: '听写了一句话', none: '问了一次模型' };
+const ERR = { quota: '免费次数或额度用完了', auth: 'key 不能用', config: '模型设置不对', network: '连不上网或服务', mic: '麦克风或听写没开成', closed: '连接中途断了', server: '模型正忙或出错', save: '画板没存上', boot: '页面没打开', do: '有一步操作没成功' };
+const zoom = n => (n < 1 ? '不到 1%' : n < 1000 ? n + '%' : n < 1e6 ? Math.round(n / 100) + ' 倍' : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} 万倍`), took = d => (d >= 3000 ? `，用了 ${span(d)}` : ''), many = (n, s) => (n > 1 ? `${s} ${n} 次` : s);
+const SAY = {
+  open: (n, d, x) => (x === 'back' ? '回来接着用' : '打开了无涯'), draw: (n, d, x) => `用${BY[x] || '笔'}画了 ${n} 笔${took(d)}`, erase: n => many(n, '擦除'), move: n => many(n, '移动或旋转选中的内容'), copy: n => many(n, '复制选中的内容'), remove: n => many(n, '删除选中的内容'), undo: n => many(n, '撤销'), redo: n => many(n, '重做'),
+  view: (n, d) => `移动、缩放画面${took(d)}，停在 ${zoom(n)}`, jump: () => '跳到别处看', tool: (n, d, x) => `换成${TOOL[x] || '别的工具'}`, style: () => '换了颜色或粗细', board: (n, d, x) => BOARD[x] || '动了画板', live: (n, d, x) => (n ? '打开了实时对话' : `${{ auto: '实时对话自己停了', away: '切走时对话还开着' }[x] || '关掉了实时对话'}，这一段 ${span(d)}`),
+  ask: () => '导师问了一句', poke: () => '圈住一块，让导师看这里', say: () => '说了一句话', type: () => '打字说了一句',
+  call: (n, d, x) => `${CALL[x] || CALL.none}，${n ? `等了 ${sec(d)}` : `没成，等了 ${sec(d)}`}`, err: (n, d, x) => ERR[x] || '出了错', bug: (n, d, x) => `程序出错${x ? `（${x}）` : ''}`, set: (n, d, x) => `在设置里改成：${BRAIN[x] || '别的模型'}，${n & 1 ? '听我说话' : '不听声音'}，${n & 2 ? '念出回答' : '不念出来'}`, hide: () => '切走了', show: () => '回来了',
+};
+const CUT = 600, RED = new Set(['err', 'bug']), RUN = new Set(['draw', 'erase', 'move', 'copy', 'remove', 'undo', 'redo', 'view', 'style']);
+
+async function ask(q) {
+  let r; try { r = await fetch('/log/read', { method: 'POST', headers: { authorization: 'Bearer ' + encodeURIComponent(key), 'content-type': 'text/plain' }, body: JSON.stringify(q) }); } catch { throw Object.assign(new Error('连不上，检查一下网络'), { code: 'net' }); }
+  const j = await r.json().catch(() => ({})); if (r.ok) return j; const code = j.error?.code; throw Object.assign(new Error({ log_key: '密码不对', log_wait: '试错太多次，明天再试', log_off: '' }[code] ?? '现在打不开，过一会儿再试'), { code });
+}
+function gate(text = '', how = false) { turn++; $('book').hidden = true; $('gate').hidden = false; $('say').textContent = text; $('say').className = text ? 'bad' : 'dim'; $('how').hidden = !how; $('gate').querySelector('form').hidden = how; if (!how) $('key').focus(); }
+$('gate').querySelector('form').onsubmit = async e => { e.preventDefault(); key = $('key').value.trim(); if (key && await load()) { try { localStorage[K] = key; } catch { /* 只是下次要再填 */ } $('key').value = ''; } };
+$('out').onclick = () => { key = ''; last = null; open.clear(); $('visits').replaceChildren(); try { delete localStorage[K]; } catch { /* 没存过 */ } gate(); };
+
+async function load() {
+  const my = ++turn; let r; try { r = await ask({ from: day * DAY - tz, to: (day + 1) * DAY - tz, tz, days: !last || dayOf(last.now) !== dayOf(Date.now()) }); } catch (e) { if (my !== turn) return false; if (/^log_(key|off|wait)$/.test(e.code) || !last) gate(e.message, e.code === 'log_off'); else { $('note').textContent = e.message; $('note').className = 'bad'; if (!last.visits) $('visits').querySelector('p').textContent = '没有取到。'; } return false; }
+  if (my !== turn) return false; if (!r.days) { r.days = last.days.filter(d => d.day !== day || r.visits.length >= CUT); if (r.visits.length && r.visits.length < CUT) r.days.push({ day, people: new Set(r.visits.map(v => v.who)).size, times: r.visits.length }); }      // 柱子只在刚打开时整个取，之后只按取到的这一天改
+  last = r; $('gate').hidden = true; $('book').hidden = false; draw(r); return true;
+}
+function draw(r) {
+  const T = dayOf(r.now), D = new Map(r.days.map(d => [d.day, d])), L = Array.from({ length: r.keep }, (_, i) => T - r.keep + 1 + i), top = Math.max(1, ...L.map(d => D.get(d)?.people || 0)), had = document.activeElement?.dataset?.d;
+  $('bars').replaceChildren(...L.map(d => {
+    const n = D.get(d)?.people || 0, i = el('i'), b = el('button', { type: 'button', className: n ? '' : 'zero' }, ...(n && (d === day || n === top) ? [el('b', { textContent: n })] : []), i); if (n) i.style.height = Math.max(4, n / top * 100) + 'px';
+    const t = n ? `${name(d)}：${n} 人，打开 ${D.get(d).times} 次` : `${name(d)}：没有人来`; b.dataset.d = d; b.setAttribute('aria-label', t); b.setAttribute('aria-pressed', d === day); b.onclick = () => { if (d !== day) last.visits = null; day = d; draw(last); load(); };
+    b.onpointerenter = b.onfocus = () => { const p = $('tip'); p.textContent = t; p.hidden = false; const w = $('bars').clientWidth, h = p.offsetWidth / 2; p.style.left = Math.max(h, Math.min(w - h, b.offsetLeft + b.offsetWidth / 2)) + 'px'; }; b.onpointerleave = b.onblur = () => { $('tip').hidden = true; }; return b;
+  })); if (had) $('bars').querySelector(`[data-d="${had}"]`)?.focus({ preventScroll: true });
+  $('a0').textContent = md(L[0]); $('day').textContent = name(day); const all = D.get(day), V = (r.visits || []).filter(v => dayOf(v.start) === day), who = f => new Set(V.filter(f).map(v => v.who)).size, err = V.reduce((n, v) => n + v.sum.err, 0);
+  $('note').className = ''; $('note').textContent = [!V.length ? '' : V.length >= CUT ? `一共打开 ${all?.times ?? V.length} 次。下面只有最近 ${CUT} 次，除了“人来过”，数字也只算这些，其中出错 ${err} 次` : `一共打开 ${V.length} 次${err ? `，出错 ${err} 次` : '，没有出错'}`, day === T && r.used >= r.cap ? '今天已经记满，后面的没有记上' : ''].filter(Boolean).join('。');
+  $('nums').hidden = !V.length; $('nums').replaceChildren(...[['人来过', V.length >= CUT && all ? all.people : who(() => 1)], ['人动了笔', who(v => v.sum.draw)], ['人开了对话', who(v => v.sum.on)], ['人回应了', who(v => v.sum.ans)]].map(([t, n]) => el('div', {}, el('b', { textContent: n }), el('span', { textContent: t }))));
+  const old = new Map([...$('visits').children].map(li => [li.dataset.sid, li])), foc = document.activeElement?.closest?.('li[data-sid]')?.dataset.sid; for (const s of open) if (!V.some(v => v.sid === s)) open.delete(s);
+  $('visits').replaceChildren(...(V.length ? V.map(v => item(v, r.now, old.get(v.sid))) : [el('li', {}, el('p', { className: 'dim', textContent: r.visits ? '这天没有人来。' : '正在取' }))])); if (foc) $('visits').querySelector(`[data-sid="${foc}"] .row`)?.focus({ preventScroll: true });
+}
+function item(v, at, old) {
+  const s = v.sum, live = !s.away && at - v.last < 100e3, what = [s.draw && `画 ${s.draw} 笔`, s.on && (s.live ? `对话 ${span(s.live)}` : '开了对话'), s.ask && `问了 ${s.ask} 次`, s.ans && `回应 ${s.ans} 次`].filter(Boolean).join('，') || '只是打开看了看';
+  const li = el('li'), sub = el('small', { textContent: what }), head = el('button', { type: 'button', className: 'row' }, el('time', { textContent: clock(v.start) }), el('span', {}, el('b', { textContent: `访客 ${v.who}` }), el('span', { className: 'dim', textContent: ` ${[v.nth > 1 ? `第 ${v.nth} 次来` : '第一次来', DEV[v.info.dev], WHERE[v.info.where]].filter(Boolean).join(' · ')} · ` }), live ? el('span', { className: 'live', textContent: '正在用' }) : el('span', { className: 'dim', textContent: `待了 ${span(v.last - v.start)}` }), sub));
+  if (s.err) sub.append('，', el('span', { className: 'bad', textContent: `出错 ${s.err} 次` })); li.dataset.sid = v.sid; const list = old?.querySelector('.steps') || el('ul', { className: 'steps', hidden: true }), shown = open.has(v.sid); li.append(head, list); list.hidden = !shown; head.setAttribute('aria-expanded', shown);
+  const fill = async () => { try { const { parts } = await ask({ sid: v.sid }); list.replaceChildren(...steps(parts, v.start)); list.dataset.at = v.last; } catch (e) { delete list.dataset.at; list.replaceChildren(el('li', {}, el('time'), el('span', { className: 'bad', textContent: e.message }))); } };
+  head.onclick = () => { const on = list.hidden; list.hidden = !on; head.setAttribute('aria-expanded', on); on ? open.add(v.sid) : open.delete(v.sid); if (on) { if (!list.children.length) list.append(el('li', {}, el('time'), el('span', { className: 'dim', textContent: '正在取' }))); fill(); } }; if (shown && +list.dataset.at !== v.last) fill(); return li;      // 又收到了新的一批才重取
+}
+/** 分两批送来的同一串动作接成一条 */
+function steps(P, start) {
+  const L = []; for (const [t, k, n, d, x] of P.sort((a, b) => a[0] - b[0])) { const l = L[L.length - 1]; if (l && RUN.has(k) && l[1] === k && l[4] === x && t - l[0] - l[3] < 30e3) { l[2] = k === 'view' ? n : l[2] + n; l[3] = Math.max(l[3], t + d - l[0]); } else L.push([t, k, n, d, x]); }
+  return L.filter(e => SAY[e[1]]).map(([t, k, n, d, x]) => el('li', {}, el('time', { textContent: clock(start + t, true) }), el('span', { className: RED.has(k) || k === 'call' && !n ? 'bad' : '', textContent: SAY[k](n, d, x) })));
+}
+setInterval(() => { if (!document.hidden && !$('book').hidden) load(); }, 60e3); document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('book').hidden) load(); });
+key ? load() : ask({}).catch(e => gate('', e.code === 'log_off'));
+</script>
+</body>
+</html>
