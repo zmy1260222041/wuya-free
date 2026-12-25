@@ -6,7 +6,7 @@ import { encodeJpeg } from './image.js';
 import { Actions, TOOLSET } from './actions.js';
 import { PACE, norm } from './tutor.js';
 import { TASK, brainMessage, brainSystem, voiceSystem } from './prompt.js';
-import { ASIDE, GREET, WAIT, Watch, bare, hail, intent, sure, toMe } from './watch.js';
+import { ANSWER, ASIDE, GREET, WEI, WAIT, Watch, bare, hail, intent, sure, toMe } from './watch.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const LOOK_GAP = 20000;     // 两次后台诊断至少间隔
@@ -124,6 +124,7 @@ export class Assistant {
         const ms = t ? HEAR : 30000; this.hearing = performance.now() + ms; this.ui.caption('user', (this.pend + ' ' + t).trim(), false); send(ms); },      // 没有文字的是“有人在说话”，之后必有一次定稿
       onSent: () => { if (!this.hollow) this.ui.caption('user', this.pend || '听到了，正在转成字…', false); },
       onFinal: (t, more = false, at = {}) => {      // more：他已经在说下一句了。at：{ ago 说完多久了, ms 说了多长, by 谁听写的 }
+        if (WEI.test(t.trim())) t = '喂喂喂';
         const lost = this.lost && !more; if (!more || t) this.lost = false;      // lost：前一句没听成，那时他正说着这一句。这一句有话就答它，没有话才请他再说
         this.misses = 0; this.hollow = t ? 0 : (this.hollow || 0) + 1; if (!t) this.flow = false; this.h.heard?.(t ? at.by || 'here' : 'none', at.ms, at.ago); if (t) { this.endAt = performance.now() - (at.ago || 0); this.bits = [...(this.bits || []), t].slice(-12); }
         this.hearing = more ? performance.now() + (t ? 30000 : HOLD) : 0; if (!this.pend) this.pendAt = performance.now();    // 导师说话时耳朵是关的，这时才回来的听写是他先说的，不能丢
@@ -193,9 +194,10 @@ export class Assistant {
     const ctl = new AbortController(), gone = () => ctl.signal.aborted; let fin; const job = this.job = { ctl, type, far, at: performance.now(), done: new Promise(r => { fin = r; }) };
     this.missed = 0; const quiet = type === 'look', reading = type === 'read', chat = type === 'reply' || type === 'delegate', K = this.tutor, heard = this.heard(text), acts = this.act.acts, mark = this.uttered || 0; if (this.st !== 'speaking' && !quiet) this.set('thinking');
     const own = !sink || type === 'delegate' && !this.live?.caps.textIn;      // 正文由界面显示。交给语音助手说的就不显示；它中途收不到文字的话，还得界面来
-    const open = !!K.open, tools = TOOLSET[type].filter(t => open || t.name !== 'judge'), cx = { left: max, heard, cmd, talk: spoken && !sink, want: !!this.watch.offered || this.watch.reply || WANT.test(text), spent: () => this.watch.offers >= WAIT.offers }, seen = new Set(), before = new Set(K.held.map(g => g.id)), asking = K.open?.id, rung = K.open?.rung, asked = !!this.watch.offered || this.watch.reply || reading && this.replied; if (chat) this.watch.reply = false; let out = '', none = false, by = false, leak = null, moved = false, late = false;
+    const open = !!K.open, tools = TOOLSET[type].filter(t => open || t.name !== 'judge'), cx = { left: max, heard, cmd, talk: spoken && !sink, want: !!this.watch.offered || this.watch.reply || WANT.test(text), spent: () => this.watch.offers >= WAIT.offers }, seen = new Set(), before = new Set(K.held.map(g => g.id)), asking = K.open?.id, rung = K.open?.rung, asked = !!this.watch.offered || this.watch.reply || reading && this.replied; if (chat) this.watch.reply = false; let out = '', raw = '', none = false, by = false, leak = null, moved = false, late = false;
     const exec = async c => {
-      if (seen.has(c.id) || gone()) return; seen.add(c.id); const ink = this.lastInk; if ((quiet || reading) && !await this.calm(gone)) return;
+      if (seen.has(c.id) || gone()) return; seen.add(c.id); if (chat && spoken && ASIDE.test(raw)) { by = true; return; }      // 已经说了是旁人的话，后面叫的工具一概不办：不能因为“我晚点回去”就把这一问放下
+      const ink = this.lastInk; if ((quiet || reading) && !await this.calm(gone)) return;
       if (c.name === 'judge' && !moved && (K.open?.id !== asking || K.open?.rung !== rung)) { cx.quiet = late = true; return; }      // 等结果的时候这一问已经了结、换了，或换过问法：迟到的判断不作数
       if (reading && (this.watch.unread || ink !== this.lastInk) && !/^(got|show|skip)$/.test(c.args?.verdict)) { this.watch.redo(); return; }      // 读的时候他又接着写了：这个判断说的是刚才，等他停下再读一遍
       if (reading && this.watch.unread) cx.more = [...this.watch.ids].slice(-this.watch.unread);      // 读图时他又写的
@@ -209,12 +211,12 @@ export class Assistant {
       const structure = this.h.perc.describe(changed) + (this.skipped ? `\n（还有 ${this.skipped} 个视图这次没有附图）` : ''); this.unshown = this.skipped || 0; this.skipped = 0;
       // 正文逐句过一遍泄底检查，再显示和朗读。连着前面的一起查：答案可能被逗号切成两句。朗读前再看一眼开关：他可能刚关掉声音，或正在说话
       const sp = chat ? this.h.sentencer((s, t = s) => {
-        if (leak || by || !s.trim() || gone()) return; if (!out && /^[无無][。.]?$/.test(s.trim())) { none = true; return; } if (!out && ASIDE.test(s)) { by = true; return; }
+        if (chat && !out) { s = s.replace(ANSWER, ''); t = t.replace(ANSWER, ''); } if (leak || by || !s.trim() || gone()) return; if (!out && /^[无無][。.]?$/.test(s.trim())) { none = true; return; } if (!out && ASIDE.test(s)) { by = true; return; }
         leak = K.leaksAny(out + s, heard); if (leak) return; out += t; this.first(); if (own) this.ui.caption('ai', out, false); if (this.voice && mouth) { this.cede(); this.aloud(s); }
       }) : null;
       const res = await brain.complete({
         system: brainSystem(), messages: brainMessage({ structure, images, gaps: this.act.forPrompt(), log: this.log, task: TASK[type]({ text, max, open, part, cmd, beside, picked: this.picked(), offered: asked, spoken }) }),
-        tools, signal: ctl.signal, onCall: queue, onText: d => sp?.push(d),
+        tools, signal: ctl.signal, onCall: queue, onText: d => { raw += d; sp?.push(d); },
       });
       for (const c of res.calls) queue(c); await chain; if (gone()) throw new ProviderError('aborted'); sp?.end();
       for (const s of sigs) this.seen.set(s, 1);
