@@ -15,7 +15,7 @@ export class Log {
     if (RUN.has(name) && l && l[1] === name && l[4] === x && t - l[0] - l[3] < SAME) { l[2] = name === 'view' ? n : l[2] + n; l[3] = t - l[0]; return; }
     if (this.q.length < FULL) this.q.push([t, name, n, d, x]); this.arm();
   }
-  /** 已经告诉过他会记、怎么关：可以开始送了。在那之前只攒着，一个字节都不发 */
+  /** 页面打开好了，可以开始送。在那之前只攒着。记什么、怎么关，写在设置的开关下面 */
   start() { this.told = true; this.arm(FIRST); }
   arm(ms = this.k ? EVERY : FIRST) { if (this.told && this.live && !this.timer && (this.q.length || this.out)) this.timer = setTimeout(() => { this.timer = 0; this.send(); }, ms); }
   /** 手上正连着做的那一条先不送，等它做完；都要走了就一起送 */

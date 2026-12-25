@@ -345,7 +345,7 @@ for (const d of document.querySelectorAll('dialog')) { let out = false; d.addEve
 function applyCfg() { saveC(); syncDock(); theme(); ai.h.auto = plat.canAuto && plat.ready(); ai.h.pace = pace(); ai.h.lang = cfg.lang; ai.setVoice(on && cfg.voiceOn); if (on && !cfg.hear && ai.ears) { hearing = false; ai.closeEars(); } syncAI(); }
 const chosen = () => [cfg.brain, (cfg.hear ? 1 : 0) + (cfg.voiceOn ? 2 : 0)]; let was = [];      // was：打开设置那一刻用的模型、听和说的开关
 /** 开关操作日志。关掉：以前记下的也从中转上删掉，没删成的下次打开再删 */
-const keepLog = v => { noLog(v ? '' : 'drop'); if (v) { cfg.logSeen = true; saveC(); log.again(); } else dropLog(); }, dropLog = () => log.forget().then(ok => { if (ok && noLog() === 'drop') noLog('1'); });
+const keepLog = v => { noLog(v ? '' : 'drop'); v ? log.again() : dropLog(); }, dropLog = () => log.forget().then(ok => { if (ok && noLog() === 'drop') noLog('1'); });
 /** 正看着图时换了哪家、换了地址或 key：那一次马上停下，画面不再发给原来那家；关上设置后重新看 */
 const maker = () => [cfg.brain, cfg.bases?.[cfg.brain], cfg.models?.[cfg.brain], JSON.stringify(cfg.keys)].join('|'); let made = '', again = false;
 function settings() { if ($('dSet').open) return; wasFree = plat.free; was = chosen(); made = maker(); again = false; openSettings({ cfg, plat, VOICES, keepLog: log.url && { on: () => !noLog(), set: keepLog }, apply: applyCfg, reset: () => { hearing = false; if (maker() !== made) { made = maker(); if (ai.job) { again ||= ai.job.type === 'guide'; ai.job.ctl.abort(); } } ai.reset(); }, side: () => { cfg.wheel = null; wheel.place(); } }); }
@@ -379,33 +379,28 @@ async function boot() {
   const L = await store.boards(), m = L.find(b => b.id === cfg.board) || L[0];
   if (noLog() === 'drop') dropLog();
   const pen = () => Promise.race([document.fonts.load(`26px ${FONT}`, '第一性原理').catch(() => { }), new Promise(r => setTimeout(r, 1500))]);
-  if (m && await renew(m).catch(() => false)) { await pen(); await openBoard(m); showExample(); }
-  else if (m) { await openBoard(m); tell(() => { if (plat.where === 'tab' && store.durable && (TIPS.keep || 0) < 3 && board.objs.length) { TIPS.keep = (TIPS.keep || 0) + 1; saveC(); toast('在浏览器标签页里，久不打开，系统可能清掉画板。先备份，再添加到主屏幕用', '去备份', () => $('bBoards').click(), 12000); } }); }
-  else {
-    await pen(); await newBoard(DEMO.name, demoObjects()); showExample();
-  }
+  let how = ''; for (const b of L) if (b.name === OLD && (b === m || !cfg.demo)) { const r = await renew(b).catch(() => ''); if (b === m) how = r; }
+  if (how === 'new') { await pen(); await openBoard(m); showExample(); }
+  else if (m && (how !== 'his' || cfg.demo)) { await openBoard(m); if (plat.where === 'tab' && store.durable && (TIPS.keep || 0) < 3 && board.objs.length) { TIPS.keep = (TIPS.keep || 0) + 1; saveC(); toast('在浏览器标签页里，久不打开，系统可能清掉画板。先备份，再添加到主屏幕用', '去备份', () => $('bBoards').click(), 12000); } }
+  else { await pen(); await newBoard(DEMO.name, demoObjects()); showExample(); if (m) toast('示例换成新的了。你画过的那张还在，点左上角的名字就能找到'); }
+  cfg.demo = 1; saveC(); log.start();
   document.fonts.addEventListener('loadingdone', () => { for (const o of board.objs) if (o.k === 'text') relayout(o); rnd.bump(); });
   try { delete sessionStorage.wuyaAgain; } catch { /* 这里没有 */ }
   if (!inPage && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
 }
-/** 头一次先说清楚会记什么、怎么关，他点过才算看到。没说之前只在本机攒着，不送出去 */
-function tell(next) {
-  if (!log.live || cfg.logSeen) { log.start(); return next(); }
-  toast('会记下你做了哪些操作、有没有报错，好改进它，用自己的 key 也一样。画面、文字和声音都不记，设置里可以关', '知道了', () => { cfg.logSeen = true; saveC(); next(); }, 0); log.start();
-}
-/** 上次开着的还是以前那张示例，一笔没动、导师也没问过：换成现在这张。动过的就是他自己的了，不碰。
+/** 以前那张示例，一笔没动过：换成现在这张，返回 'new'。动过的就是他自己的了，不碰，返回 'his'：开机时另放一张新的，只放一次（cfg.demo）。
  *  换过以后，一个还开着旧版的窗口会把旧名字、旧问题写回来：图已经是现在这张的，只改回名字和问题 */
 async function renew(m) {
-  if (m.name !== OLD || /"state":"(?!held")|"kind":"write"/.test(m.ai || '')) return false; const L = await read(m.id), was = untouched(L); if (!was && !L.some(o => /^ex\d+$/.test(o.id))) return false;
-  if (was) store.write(m.id, demoObjects(), L.map(o => o.id)); Object.assign(m, { name: DEMO.name, cam: null, ai: '', pic: '' }); await store.saveBoard(m); return true;
+  const L = await read(m.id), was = untouched(L) && !/"kind":"write"/.test(m.ai || ''); if (!was && !L.some(o => /^ex\d+$/.test(o.id))) return 'his';
+  if (was) store.write(m.id, demoObjects(), L.map(o => o.id)); Object.assign(m, { name: DEMO.name, cam: null, ai: '', pic: '' }); await store.saveBoard(m); return 'new';
 }
 function showExample() {
   const look = () => toast(DEMO.tip, '画我自己的', () => { log.add('board', 0, 'new'); return newBoard('新画板'); }, 0);
-  tell(() => plat.where === 'tab' ? toast('先装再画：点浏览器的“分享”，选“添加到主屏幕”，以后从主屏幕打开。两边的画板不互通', '先在这里试试', look, 0) : look());
+  plat.where === 'tab' ? toast('先装再画：点浏览器的“分享”，选“添加到主屏幕”，以后从主屏幕打开。两边的画板不互通', '先在这里试试', look, 0) : look();
   const P = perc.analyse(), nodes = DEMO.gap.labels.map(t => [...P.nodes.values()].find(n => n.objs.some(o => o.text === t))?.id);
   if (nodes.every(Boolean)) ai.act.run({ name: 'gap', args: { ...DEMO.gap, nodes } });      // 只记下，不问：对话还关着。第一次打开就有得问，不用等
 }
 // 作为页面发布了新版本而重载时，保住还没发出去的字
 window.claude?.hot?.snapshot?.(() => ({ ask: line.input.value })); window.claude?.hot?.ready?.(d => { if (d?.ask && !line.input.value) line.input.value = d.ask; });
-boot().catch(e => { console.error(e); log.add('err', 0, 'boot'); if (cfg.logSeen) log.start(); toast('打开失败：' + (e.message || e), '重试', () => location.reload(), 0); });
+boot().catch(e => { console.error(e); log.add('err', 0, 'boot'); log.start(); toast('打开失败：' + (e.message || e), '重试', () => location.reload(), 0); });
 export { board, cam, rnd, tools, perc, layer, ai, cfg, fly, flyTo, fitAll };
