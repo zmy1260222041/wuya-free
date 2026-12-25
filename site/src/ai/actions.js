@@ -101,7 +101,8 @@ export class Actions {
   judge(g, { verdict, say, next, command }, cx = {}) {
     const K = this.tutor, heard = cx.heard; if (!VERDICT[verdict]) return 'verdict 只能是 ' + Object.keys(VERDICT).join(' / '); cx.verdict = verdict; if (command === true && cx.cmd && /^(show|skip|stuck)$/.test(verdict)) this.wipe(cx.cmd, cx.more);      // 只有要展示、要放下、写“？”“不知道”才是口令：判他在作答或在画图，就一笔不擦
    
-    if (verdict === 'working' || verdict === 'other') { cx.quiet = true; say = clip(say, 64); if (verdict === 'working' && !K.spills(say, g, heard)) cx.nudge = say; return '好，不出声，接着看他写'; }
+    if (verdict === 'show' && cx.talk && !cx.want) { say = clip(say, 80); if (say && !K.spills(say, g, heard)) { cx.quiet = true; cx.nudge = say; return '好'; } verdict = 'stuck'; }      // 他没开口要，模型却说“他要你讲”：那句话不泄底就当回答念，问题还开着；泄底就换成提示
+    if (verdict === 'working' || verdict === 'other') { cx.quiet = true; say = clip(say, 64); if ((verdict === 'working' || cx.talk) && !K.spills(say, g, heard)) cx.nudge = say; return '好，不出声，接着看他写'; }
     // 讲这一处时，别把另一处还没问的答案顺带说了：改用记下的那句
     if (verdict === 'show' && say && K.gaps.some(o => o !== g && /^(held|open|parked)$/.test(o.state) && K.leaks(String(say), o, g.labels.join('|') + '|' + heard, true))) say = '';
     if (verdict === 'show') return this._told(this.tell(g, say)); if (verdict === 'skip') { this.skip(g); return '已经先放下了'; } if (verdict === 'stuck') return this._told(this.hint(g));

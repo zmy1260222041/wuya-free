@@ -29,7 +29,7 @@ export class Watch {
   /** 一句话摆到他面前了。len：几个字；hard：图上推不出来的；told：已经展示了，等他自己写 */
   begin(id, { len = 0, hard = false, told = false } = {}) {
     if (this.id !== id) { this.end(); this.t0 = this.now(); }
-    Object.assign(this, { id, hard, told, start: this.c + WAIT.see + len * WAIT.glyph, out: -1e9, eye: -1e9, offered: 0, reply: false, was: false, unread: 0, again: 0, slow: 1, nudge: '', wrote1: 0, burst: [], lastAt: -1e9 });
+    Object.assign(this, { id, hard, told, start: this.c + WAIT.see + len * WAIT.glyph, out: -1e9, eye: -1e9, offered: 0, reply: false, was: false, unread: 0, again: 0, slow: 1, mum: false, nudge: '', wrote1: 0, burst: [], lastAt: -1e9 });
   }
   end() { Object.assign(this, { id: null, ids: new Set(), burst: [], lastAt: -1e9, wrote: 0, wrote1: 0, erased: 0, bursts: 0, pause: 0, offers: 0, reads: 0, others: 0, first: 0, unread: 0, offered: 0, reply: false, nudge: '', slow: 1 }); }
   /** 他的钟：导师在说、在读，他手上正画着、嘴里正说着，页面不在眼前，都不走。每次最多走 1.5 秒：设备睡了一觉不算他沉默 */
@@ -41,15 +41,15 @@ export class Watch {
   ink(id) {
     if (!this.id) return; const n = this.now(), gap = n - this.lastAt; if (!this.first) this.first = n;
     if (gap > (this.reply || this.was ? CMD.slow : CMD.gap)) { this.burst = []; this.bursts++; if (this.wrote && this.lastAt > 0) this.pause = Math.max(this.pause, gap); }
-    this.lastAt = n; this.burst.push(id); this.ids.add(id); this.wrote++; this.wrote1++; this.unread++; this._act();
+    this.lastAt = n; this.burst.push(id); this.ids.add(id); this.wrote++; this.wrote1++; this.unread++; this.mum = false; this._act();
   }
   /** 擦、移动、撤销，或者开口说话、打字：在想，但没有新写的可读 */
   edit() { if (this.id) { this.erased++; this._act(); } }
-  speak() { if (this.id) { this.wrote1++; this._act(); } }
+  speak() { this.mum = false; if (this.id) { this.wrote1++; this._act(); } }
   _act() { if (!this.first) this.first = this.now(); this.out = Math.max(this.c, 1); this.nudge = ''; if (this.offered) { this.offered = 0; this.reply = true; } }
   look() { this.eye = this.c; }
   /** 他说“让我再想想” */
-  wait() { this.offered = 0; this.reply = false; this.slow = 2; this.out = Math.max(this.c, 1); }
+  wait() { this.mum = true; this.offered = 0; this.reply = false; this.slow = 2; this.out = Math.max(this.c, 1); }
   offer() { this.offered = Math.max(this.c, 1); this.offers++; this.reply = false; this.nudge = ''; }
   /** 刚写下的这一小串，如果短到可能是口令，就是哪几笔。has：图上现有的，已经撤销的不算 */
   cmd(has) { const L = has ? this.burst.filter(i => has.has(i)) : this.burst; return L.length && L.length <= CMD.strokes ? L.slice() : null; }
@@ -63,7 +63,7 @@ export class Watch {
   /** 现在该做什么：read 读他写的 | nudge 说出上次读完留着的那句 | offer 征询 | drop 先放下 | end 展示之后收尾 | '' 接着等 */
   due() {
     if (!this.id) return ''; const c = this.c, W = WAIT;
-    if (this.unread) return c - this.out >= (this.reply && this.cmd() ? W.reply : W.read * (1 + this.again)) ? 'read' : '';
+    if (this.unread) return c - this.out >= (this.mum ? W.offer : this.reply && this.cmd() ? W.reply : W.read * (1 + this.again)) ? 'read' : '';
     const from = Math.max(this.start, this.out, this.offered), idle = c - from, seen = c - Math.max(from, this.eye);
     if (this.offered) return seen >= W.drop || idle >= W.drop * 3 ? 'drop' : ''; if (seen < W.steady) return '';
     const n = this.told ? W.told : (this.wrote1 ? W.wrote : this.hard ? W.hard : W.offer) * this.slow; if (seen < (this.nudge ? W.offer : n) && idle < W.cap) return '';
@@ -91,10 +91,14 @@ const YES = /^(?:要|需要|展|yes)$/, NO = /^(?:(?:不|不用|不要|不需要
 const NOT = /^(?:我?(?:想要?|要)(?:说|讲|讲讲|解释)(?:一下)?|还是说|可以(?:说|讲|解释)|(?:说|讲)好了|不会吧|算了?一下|过一下|要不|要不要.*|你(?:说|讲|觉得)呢)$/;
 // 听写常把两个字的口令写成同音字：“展示”成了“战士”“战施”。只在刚问过他、整句就这么两个字时才这么认
 const alike = s => s.replace(/^(直接)?[展战占站沾盏斩崭湛绽][示是事视式试市势施师士世誓适实时]$/, '$1展示').replace(/^(先)?[方房访防仿放][夏吓霞]$/, '$1放下');
+/** 一听就是冲着导师说的：旁人聊天时放慢了，这样的句子也马上答。asked：正问着他，“我觉得……”“因为……”就是在答 */
+export const toMe = (t, asked) => asked && /^[嗯呃啊哦那，,、\s]*(?:我(?:觉得|想|猜|认为|感觉|看)|应该|可能|大概|也许|因为|是不是|会不会|难道|答案)/.test(String(t ?? '')) || /导师|老师|你(?:好|能|会|在|是|看|觉得|怎么|知道|说呢|听)|听(?:得|不|能)?(?:到|见)|(?:帮|教|告诉|问)我|我(?:想|要)(?:学|问|知道|了解|弄懂|搞懂|画)|(?:不|没)(?:太)?(?:懂|明白|理解)|(?:这|那|我的?)(?:张|个|幅)?图|什么意思|^为什么|没(?:有)?(?:声音|反应|动静|听见|听到)|不(?:理我|回我|说话|出声)/.test(String(t ?? ''));
 /** 他这句短话是不是给导师的指令：show 展示 | skip 放下 | hint 要提示 | wait 让他自己再想 | next 换一个问 | null 不是，交给“脑”。offered：刚征询过 */
 export function intent(text, offered = false) {
   const raw = String(text ?? '').trim(); if ([...raw].length > 16) return null; const s = (offered ? alike : String)(bare(raw.replace(/^(?:好[啊呀的]?|行|对|是的?|嗯)[，,、 ]\s*/, ''))), t = raw.replace(/[\s，。、；：？！…,.;:?!~～]/g, '').replace(/^[嗯呃啊那]+/, ''); if (NOT.test(t) || /^(?:不会|说|讲)$/.test(t) && !offered) return null;
   if (/^[嗯呃啊，,、\s]*(?:让|等)?我?(?:先|再)?(?:想(?:想|一想|一下|一会儿?|会儿)|等(?:下|一?会儿?))[。.]?$/.test(raw.replace(/^好[啊的]?[，,、 ]\s*/, ''))) return 'wait';
+  { const P = raw.split(/[\s，,、。.！!]+/).filter(Boolean); if (P.length > 1 && P.every(p => intent(p) === 'wait')) return 'wait'; }
+  { const u = t.replace(/^(?:导师|老师)/, '').replace(/^(.{2,}?)\1+$/, '$1'); if (u && u !== t && intent(u) === 'wait' || /^你?先?(?:(?:别|不要|不用)(?:说话|讲话|出声|吵|问我?)了?|停(?:停*|一?下|一停)|安静(?:点|一?下|一会儿?)?|闭嘴)$/.test(u)) return 'wait'; }      // “等一下等一下”“导师先别说”：听写常常不写标点
   if (!s) return offered && /^(?:我|那)?就?(?:想?要|需要)/.test(raw) ? 'show' : null;
   if (offered && NO.test(s)) return 'skip'; if (has(WAITS, s)) return 'wait'; if (/^(?:先)?(?:下一[个题]|换一?[个题]|换个问题|问我?(?:一个|别的|下一个)|再(?:问我?)?(?:来)?一个)(?:问题)?$/.test(s)) return 'next';
   if (has(SHOW, s)) return 'show'; if (has(SKIP, s)) return 'skip'; if (offered && YES.test(s)) return 'show';

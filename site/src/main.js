@@ -10,7 +10,7 @@ import { Line } from './line.js';
 import { Ruler } from './ruler.js';
 import { freeId, loadCfg, noLog, saveCfg, VOICES } from './config.js';
 import { FREE_URL } from './free.js';
-import { Log, device } from './log.js';
+import { Log, browser, device } from './log.js';
 import { DEMO, OLD, demoObjects, untouched } from './demo.js';
 import { Perceiver } from './ai/perceive.js';
 import { Layer } from './ai/layer.js';
@@ -26,7 +26,7 @@ const inPage = typeof window.claude?.use === 'function';      // 作为 claude.a
 const cfg = loadCfg(); const saveC = () => saveCfg(cfg);
 const plat = (inPage ? (await import('./platform/claude.js')).claudePlatform : (await import('./platform/web.js')).webPlatform)({ cfg, needKey: () => settings() });     // 与运行环境有关的都在这里面
 let drawn = 'pen';      // 手上这一笔是笔、手指还是鼠标画的
-const log = new Log({ url: inPage ? '' : FREE_URL, id: freeId, info: () => ({ dev: device(), where: plat.where || 'tab' }), off: () => !!noLog() }); if (noLog()) log.stop();      // 操作日志：只记做了什么，不碰内容
+const log = new Log({ url: inPage ? '' : FREE_URL, id: freeId, info: () => ({ dev: device(), where: plat.where || 'tab', br: browser() }), off: () => !!noLog() }); if (noLog()) log.stop();      // 操作日志：只记做了什么，不碰内容
 const board = new Board(), cam = new Camera({ w: innerWidth, h: innerHeight });
 const rnd = new Renderer({ view: $('view'), fx: $('fx'), live: $('live') }, board, cam);
 const tools = new Tools(board, cam, rnd, cfg), perc = new Perceiver(board, cam), layer = new Layer(board, cam, rnd);
@@ -42,6 +42,8 @@ function toast(text, act, fn, ms = 6000) {
   const d = document.querySelector('dialog[open]'); if (t.parentNode !== (d || document.body)) (d || document.body).append(t);
   t.toggleAttribute('data-sticky', !ms); t.hidden = false; line?.seat(); clearTimeout(toastT); if (ms) toastT = setTimeout(hide, ms);
 }
+/** 示例图的提示只说示例图：换到别的画板就收起来 */
+const untip = () => { if (sticky?.text !== DEMO.tip) return; sticky = null; const t = $('toast'); if (t.firstElementChild.textContent === DEMO.tip) { t.hidden = true; line?.seat(); } };
 
 /* ---------- 相机 ---------- */
 let flying = 0, restT = 0, dest = null, destId = 0; const trail = [];
@@ -159,6 +161,7 @@ addEventListener('click', letGo); for (const d of document.querySelectorAll('dia
 const ai = new Assistant({
   board, cam, layer, perc, fly: flyTo, saved: () => saveMeta(500), penDown: () => !!tools.cur, typing: () => line.typing && document.activeElement === line.input, away: () => !!document.querySelector('dialog[open]') || wheel.open, picked: () => [...(tools.sel?.ids || [])], beside: ids => ids.some(i => { const o = board.map.get(i), r = o && screenBox(o, cam); return r && line.near((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, 80); }), sentencer, auto: false, lang: cfg.lang,
   makeBrain: async () => log.watch(await plat.makeBrain(), () => (ai.job?.far ? 'look' : ai.job?.type)), makeLive: k => plat.makeLive(k), makeEars: b => plat.makeEars(b), makeMouth: () => plat.makeMouth(),
+  heard: (x, ms = 0, ago = 0) => { if (!/none|miss/.test(x)) uttered.at = -1e9; log.add('heard', Math.round(ms), x === 'net' && cfg.brain !== 'free' ? 'own' : x, Math.round(ago)); }, turned: (x, ms) => log.add('turn', 0, x, Math.round(ms)), voiced: r => { const x = r.ok ? 'ok' : 'none'; if (x !== sounded) log.add('voice', 0, sounded = x, Math.round(r.wait), Math.max(0, Date.now() - log.t0 - Math.round(r.ms + r.wait))); },      // 每句话听到没有、答了没有、出声没有：只有几个字眼和用时。出声没有，每次打开只记头一句，变了才再记：不记念了多久、念了几句，也不记是几点念完的，不然能推出他答得对不对
 }, {
   state(s) { syncAI(); wake(on); if (on && hearing && !ai.ears) queueMicrotask(deaf); clearTimeout(slowT); if (s === 'thinking') slowT = setTimeout(() => { if (on && ai.st === 'thinking' && ai.job?.type !== 'read') line.say('还在想，你可以接着画', true, false); }, 7000); },
   caption(who, text, done, again) { if (!on) return; if (who === 'user' && done && text && !again && (text !== uttered.t || performance.now() - uttered.at > 8000)) { uttered = { t: text, at: performance.now() }; log.add('say'); } who === 'user' ? line.user(text, done) : line.say(text, done); },
@@ -168,6 +171,12 @@ const ai = new Assistant({
     if (plat.free && e.code === 'quota') { setLive(false); return toast(e.hint, '去设置', settings, 12000); }      // 免费的用完了：今天不会再有回答，整个关掉，也不再收音
     if (cfgBad && plat.usesKeys) return toast(e.hint, '去设置', settings, 9000); line.say(e.code === 'mic' && on && !e.offline ? e.hint.replace(/[。.]?$/, WRITE()) : e.hint, true, false);      // 出错也走这一行。只有要他去改设置的才给按钮
   },
+  /** 听着像旁边的人在说话：不出声，但要让他知道听见了 */
+  aside() { line.tip('听到了，不确定是不是在跟我说，先没接。要问我，叫一声「导师」', { ms: 7000 }); },
+  /** 一分钟里说得太密，先攒着 */
+  rush() { line.tip('听到了。说得有点快，先攒着，过一会儿一起答你', { ms: 30000 }); },
+  /** 叫系统念，它没出声。说一次就够，字都在屏幕上 */
+  mute() { if (muted === nth) return; muted = nth; line.tip('这台设备没念出声。话都写在屏幕上；想听声音，看看是不是静音了', { ms: 14000, keep: 4000 }); },
   deaf() { line.tip('可能听不到你了：这版系统的听写常常只听得到第一句。点这里打字，或把页面关掉重开', { ms: 14000, type: true }); },
   ask(g, text, pre) {
     if (g && g !== posed) log.add('ask', 1); posed = g;      // 只记“问了一句”。换问法、问完了都不记：从那里能看出他答得对不对
@@ -184,19 +193,20 @@ ai.setVoice(false); ai.h.auto = plat.canAuto && plat.ready(); ai.h.pace = pace()
 
 /* ---------- 实时对话：一个按钮，只有开和关 ---------- */
 /** 开：看图、听、说一起开（要哪几样在设置里选）。关：全停，之后不会自己出声、提问或发出任何画面。own：是他自己点的；断线、key 失效时，正在打的半句话要留着 */
-let liveAt = 0, nth = 0;      // 每开、每关一次加一：上一次开着时没等完的，不再接着做
+let liveAt = 0, nth = 0, muted = 0, sounded = '';      // 每开、每关一次加一：上一次开着时没等完的，不再接着做
+const opened = () => { sounded = ''; log.add('live', 1); log.add('mode', 0, cfg.hear ? cfg.voiceOn ? 'both' : 'ears' : cfg.voiceOn ? 'voice' : 'none'); };
 async function setLive(v, own = false) {
   if (v === on) return;
   if (!v) { log.add('live', 0, own ? 'own' : 'auto', log.now() - liveAt); nth++; hold(false); on = hearing = false; ai.stop(); ai.closeEars(); ai.setEyes(false); ai.setVoice(false); line.clear(!own); layer.off = true; layer.clear(m => m.kind !== 'spot'); syncAI(); wake(false); return; }
   plat.unlock(); if (!plat.ready()) return settings();                      // 还没接上模型：开不了，直接带去填
-  on = true; liveAt = log.now(); log.add('live', 1); tuning = cfg.hear; lastErr = null; layer.off = false; if (line.input.value) line.open(false); ai.act.spots(); ai.setEyes(true); ai.setVoice(cfg.voiceOn); syncAI(); wake(true);
-  const my = ++nth, intro = !cfg.liveSeen && plat.free, had = ai.tutor.open, empty = !board.objs.length; let era = ai.era; if (!cfg.liveSeen) { cfg.liveSeen = !intro; introAt = performance.now(); saveC(); line.tip(plat.free ? `画面${cfg.hear ? '和你说的话' : ''}会发给${whom(cfg, plat, VOICES)}。它的话由 AI 生成，可能有错。再点一下就全部关掉` : plat.usesKeys ? `开着时它看你的图${cfg.hear ? '、听你说话' : ''}，内容会发给 ${whom(cfg, plat, VOICES)}。再点一下就全部关掉` : `它用你账号里的 Claude。一打开先看一遍你的图，之后在你说完话、答完问题停下笔时再看${cfg.hear ? '。说的话由浏览器自带的听写转成文字' : ''}。再点一下就全部关掉`, { ms: 14000, keep: 9000 }); }
+  on = true; liveAt = log.now(); opened(); tuning = cfg.hear; lastErr = null; layer.off = false; if (line.input.value) line.open(false); ai.act.spots(); ai.setEyes(true); ai.setVoice(cfg.voiceOn); syncAI(); wake(true);
+  const my = ++nth, intro = !cfg.liveSeen && plat.free, had = ai.tutor.open, asked = ai.askAt, empty = !board.objs.length; let era = ai.era; if (!cfg.liveSeen) { cfg.liveSeen = !intro; introAt = performance.now(); saveC(); line.tip(plat.free ? `画面${cfg.hear ? '和你说的话' : ''}会发给${whom(cfg, plat, VOICES)}。它的话由 AI 生成，可能有错。再点一下就全部关掉` : plat.usesKeys ? `开着时它看你的图${cfg.hear ? '、听你说话' : ''}，内容会发给 ${whom(cfg, plat, VOICES)}。再点一下就全部关掉` : `它用你账号里的 Claude。一打开先看一遍你的图，之后在你说完话、答完问题停下笔时再看${cfg.hear ? '。说的话由浏览器自带的听写转成文字' : ''}。再点一下就全部关掉`, { ms: 14000, keep: 9000 }); }
   if (empty) ai.owe = !plat.canAuto; hold(intro); if (cfg.hear) await listen();
   // 免费的：他没选过服务商，发给谁只在刚才那句里说过。等他读完、来得及关，再收音、再把画面发出去；开着设置就等他关上。没等完就关掉的，下次再说一遍。已经记着问题的不用发，马上问
   const read = async () => { for (const t = performance.now() + WAIT.intro; on && my === nth && (performance.now() < t || $('dSet').open || !plat.ready());) await new Promise(r => setTimeout(r, 200)); if (!on || my !== nth) return; hold(false); era = ai.era; cfg.liveSeen = true; saveC(); };
   if (intro) { const r = read(); if (!had && !ai.pick()) await r; }
   if (!on || my !== nth || era !== ai.era || ai.tutor.open && ai.tutor.open !== had) return;      // 等的时候他自己已经问出一题：不再重复
-  if (!empty && (pace() !== 'quiet' || ai.tutor.open)) ai.guide({ auto: true });        // 刚打开先看一遍。图还是空的：后台会看就不用管，不会看的先欠着，等他画了几样再看
+  if (empty) { if (ai.askAt === asked) ai.hello(); } else if (pace() !== 'quiet' || ai.tutor.open) ai.guide({ auto: true });        // 刚打开先看一遍。图还是空的：后台会看就不用管，不会看的先欠着，等他画了几样再看
 }
 async function listen() { lastErr = null; tuning = true; const ok = await ai.openEars().finally(() => { tuning = false; }); if (!on) { ai.closeEars(); return; } hearing = ok; if (!ok && cfg.hear) deaf(); syncAI(); }
 /** 耳朵没开成或中途断了。只是麦克风不行：对话照常，写在图上它也看得见；连不上服务：整个关掉，按钮如实显示 */
@@ -265,7 +275,7 @@ function showSaved() {
   svT = setInterval(() => { const s = $('saved'); if (store.pending) { if (!slow && performance.now() - t0 > 4000) { slow = true; if (!s.className) s.textContent = '保存中'; } return; } clearInterval(svT); svT = 0; if (slow || s.className) { s.className = ''; s.textContent = '已保存'; setTimeout(() => { if (s.textContent === '已保存') s.textContent = ''; }, 1500); } }, 300);
 }
 async function leave() { if (!ready) return; try { snap(); await writeMeta(); await store.flush(); } catch (e) { saveFail(e); } }
-document.addEventListener('visibilitychange', () => { if (document.hidden) { leave(); if (on) log.add('live', 0, 'away', log.now() - liveAt); log.hide(); } else { const long = log.show(); if (on) { liveAt = log.now(); if (long) log.add('live', 1); wake(true); } } }); addEventListener('pagehide', () => { leave(); log.bye(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { leave(); if (on) log.add('live', 0, 'away', log.now() - liveAt); log.hide(); } else { const long = log.show(); if (on) { liveAt = log.now(); if (long) opened(); wake(true); } } }); addEventListener('pagehide', () => { leave(); log.bye(); });
 addEventListener('error', e => { if (e.error) log.bug(e.error, `${e.filename}:${e.lineno}`); }); addEventListener('unhandledrejection', e => { if (e.reason?.code !== 'aborted' && e.reason?.name !== 'AbortError') log.bug(e.reason); });
 
 /* ---------- 画板 ---------- */
@@ -274,7 +284,7 @@ const kept = new Map();                 // 离开时还没存上的画板：id �
 const read = id => store.objs(id).catch(e => { if (!kept.has(id)) throw e; return kept.get(id); });
 async function openBoard(m, given) {
   const n = ++turn, left = ready && leave(); if (!given) await left; const objs = given || await read(m.id); if (n !== turn) return;          // 先读到新的再放下旧的：读不出来时，眼前这张还能接着画
-  tools.finish(); ready = false; setLive(false, true); ai.stop(); tools.cancel(); tools.clearSel(); closePops(); if (meta?.id !== m.id) line.input.value = '';      // 没发出去的半句话，不带到另一张画板
+  tools.finish(); untip(); ready = false; setLive(false, true); ai.stop(); tools.cancel(); tools.clearSel(); closePops(); if (meta?.id !== m.id) line.input.value = '';      // 没发出去的半句话，不带到另一张画板
   if (meta) store.pending ? kept.set(meta.id, board.objs) : kept.delete(meta.id); meta = m; trail.length = 0; perc.reset(); layer.marks = []; ai.log = [];
   let st = {}; try { st = JSON.parse(m.ai || '{}'); } catch { /* 旧数据损坏时忽略导师的记录，不影响画 */ }
   board.load(objs); posed = null; ai.tutor.load(st.tutor); line.clear(); fresh.clear();
@@ -336,7 +346,7 @@ async function backup(m) {
   if (!await plat.saveFile(name, new Blob([data], { type: 'application/json' })).catch(() => false)) throw new Error(inPage ? '没有保存文件。如果在 App 里打开，换成浏览器再试' : '没有保存文件，再点一次“备份到文件”试试');
 }
 const busy = fn => async e => { try { await fn(e); } catch (x) { log.add('err', 0, 'do'); toast(x.hint || (/[\u4e00-\u9fff]/.test(x.message) ? x.message : '操作没有成功，再试一次')); } };
-$('bBoards').onclick = busy(async () => { snap(); await writeMeta(); await listBoards(); $('dBoards').showModal(); if (!$('toast').hidden) $('dBoards').append($('toast')); });
+$('bBoards').onclick = busy(async () => { snap(); await writeMeta(); await listBoards(); if (document.querySelector('dialog[open]')) return; $('dBoards').showModal(); if (!$('toast').hidden) $('dBoards').append($('toast')); });
 $('bImport').onclick = () => $('fImport').click();
 $('fImport').onchange = busy(async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const d = importJSON(await f.text()); log.add('board', 0, 'import'); await go(() => newBoard(d.name, d.objs, d.cam)); if (d.skipped) toast(`有 ${d.skipped} 个物体读不出来，没有导入`); });
 for (const d of document.querySelectorAll('dialog')) { let out = false; d.addEventListener('pointerdown', e => { const r = d.getBoundingClientRect(); out = e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); }); d.addEventListener('click', e => { if (out && e.target === d) d.close(); }); d.querySelector('[data-close]').onclick = () => d.close(); d.addEventListener('close', () => { if ($('toast').parentNode === d) document.body.append($('toast')); }); }
@@ -348,7 +358,7 @@ const chosen = () => [cfg.brain, (cfg.hear ? 1 : 0) + (cfg.voiceOn ? 2 : 0)]; le
 const keepLog = v => { noLog(v ? '' : 'drop'); v ? log.again() : dropLog(); }, dropLog = () => log.forget().then(ok => { if (ok && noLog() === 'drop') noLog('1'); });
 /** 正看着图时换了哪家、换了地址或 key：那一次马上停下，画面不再发给原来那家；关上设置后重新看 */
 const maker = () => [cfg.brain, cfg.bases?.[cfg.brain], cfg.models?.[cfg.brain], JSON.stringify(cfg.keys)].join('|'); let made = '', again = false;
-function settings() { if ($('dSet').open) return; wasFree = plat.free; was = chosen(); made = maker(); again = false; openSettings({ cfg, plat, VOICES, keepLog: log.url && { on: () => !noLog(), set: keepLog }, apply: applyCfg, reset: () => { hearing = false; if (maker() !== made) { made = maker(); if (ai.job) { again ||= ai.job.type === 'guide'; ai.job.ctl.abort(); } } ai.reset(); }, side: () => { cfg.wheel = null; wheel.place(); } }); }
+function settings() { if ($('dSet').open) return; wasFree = plat.free; was = chosen(); made = maker(); again = false; openSettings({ cfg, plat, VOICES, quiet: () => ai.hushUp(), sound: x => log.add('sound', 0, x), keepLog: log.url && { on: () => !noLog(), set: keepLog }, apply: applyCfg, reset: () => { hearing = false; if (maker() !== made) { made = maker(); if (ai.job) { again ||= ai.job.type === 'guide'; ai.job.ctl.abort(); } } ai.reset(); }, side: () => { cfg.wheel = null; wheel.place(); } }); }
 // 对话开着时改了“听我说话”或语音方式：关掉设置后按新的来
 $('dSet').addEventListener('close', () => { queueMicrotask(() => { const c = chosen(); if (c.join() !== was.join()) log.add('set', c[1], c[0]); }); if (plat.settle?.()) { hearing = false; ai.reset(); if (!wasFree) cfg.liveSeen = false; applyCfg(); if (!wasFree) setLive(false); } if (!on) return; if (!plat.ready()) return setLive(false); if (cfg.hear && !ai.ears) { plat.unlock(); listen(); } else if (!cfg.hear && ai.ears) { hearing = false; ai.closeEars(); syncAI(); } if (again && (pace() !== 'quiet' || ai.tutor.open)) ai.guide({ auto: true }); again = false; });
 $('bSet').onclick = settings;
@@ -395,7 +405,7 @@ async function renew(m) {
   if (was) store.write(m.id, demoObjects(), L.map(o => o.id)); Object.assign(m, { name: DEMO.name, cam: null, ai: '', pic: '' }); await store.saveBoard(m); return 'new';
 }
 function showExample() {
-  const look = () => toast(DEMO.tip, '画我自己的', () => { log.add('board', 0, 'new'); return newBoard('新画板'); }, 0);
+  const id = meta?.id, look = () => meta?.id === id && toast(DEMO.tip, '画我自己的', () => { log.add('board', 0, 'new'); return newBoard('新画板'); }, 0);
   plat.where === 'tab' ? toast('先装再画：点浏览器的“分享”，选“添加到主屏幕”，以后从主屏幕打开。两边的画板不互通', '先在这里试试', look, 0) : look();
   const P = perc.analyse(), nodes = DEMO.gap.labels.map(t => [...P.nodes.values()].find(n => n.objs.some(o => o.text === t))?.id);
   if (nodes.every(Boolean)) ai.act.run({ name: 'gap', args: { ...DEMO.gap, nodes } });      // 只记下，不问：对话还关着。第一次打开就有得问，不用等

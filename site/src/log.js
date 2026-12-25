@@ -11,7 +11,7 @@ export class Log {
   fresh(how) { this.sid = rid(); this.k = 0; this.t0 = Date.now(); this.q = []; this.out = null; this.tries = 0; this.add('open', 0, how); }
   /** 记一个动作。画画、缩放时每秒来上百次，所以这里只改数字。n：个数；x：单子上的字眼；d：用了几毫秒；t：什么时候开始的 */
   add(name, n = 0, x = '', d = 0, t = Date.now() - this.t0) {
-    if (!this.live) return; const l = this.q[this.q.length - 1];
+    if (!this.live) return; if (name === 'say' || name === 'type') this.asked = [this.t0 + t, this.now()]; const l = this.q[this.q.length - 1];
     if (RUN.has(name) && l && l[1] === name && l[4] === x && t - l[0] - l[3] < SAME) { l[2] = name === 'view' ? n : l[2] + n; l[3] = t - l[0]; return; }
     if (this.q.length < FULL) this.q.push([t, name, n, d, x]); this.arm();
   }
@@ -44,11 +44,13 @@ export class Log {
   again() { if (!this.url || this.live) return; this.live = true; this.fresh('new'); this.start(); }
   /** 给模型套一层：问了一次、等了多久、成没成。内容不碰 */
   watch(brain, what) {
-    const tap = (k, name) => { const f = brain[k]?.bind(brain); if (f) brain[k] = async (...a) => { const x = name(), t = Date.now(), at = this.now(), end = n => this.add('call', n, x, this.now() - at, Math.max(0, t - this.t0)); try { const r = await f(...a); if (r) end(1); return r; } catch (e) { if (e?.code !== 'aborted' && e?.name !== 'AbortError') end(0); throw e; } }; };      // 听写回来是空的：没人说话，不记
+    const tap = (k, name) => { const f = brain[k]?.bind(brain); if (f) brain[k] = async (...a) => { const x = name(), a0 = x === 'reply' && this.asked, [t, at] = a0 && this.now() - a0[1] < 15e3 ? a0 : [Date.now(), this.now()], end = n => this.add('call', n, x, this.now() - at, Math.max(0, t - this.t0)); if (x === 'reply') this.asked = null; try { const r = await f(...a); if (r) end(1); return r; } catch (e) { if (e?.code !== 'aborted' && e?.name !== 'AbortError') end(0); throw e; } }; };      // 听写回来是空的：没人说话，不记
     tap('complete', () => what() || 'none'); tap('transcribe', () => 'hear'); return brain;
   }
   /** 程序自己的错：只记种类和在哪个文件哪一行。错误的原文可能带着用户的内容，不要 */
   bug(e, at) { const m = /([\w-]+\.js)(?:\?[^:\s)]*)?:(\d+)/.exec(at || e?.stack || ''); if ((this.bugs = (this.bugs || 0) + 1) <= 20) this.add('bug', 0, m ? `${/^[A-Za-z]{1,30}$/.test(e?.name) ? e.name : 'Error'}@${m[1]}:${m[2]}` : ''); }
 }
+/** 哪种浏览器：只分几家。iPad 上的 Chrome、Edge 用的也是苹果的内核，但自带的听写和朗读不一样，照名字分 */
+export function browser(u = navigator.userAgent) { return /MicroMessenger/.test(u) ? 'wechat' : /Edg(?:e|A|iOS)?\//.test(u) ? 'edge' : /Firefox|FxiOS/.test(u) ? 'firefox' : /(?:Chrome|CriOS)\//.test(u) ? (/OPR|QQBrowser|UCBrowser|MetaSr|Quark|MiuiBrowser|HuaweiBrowser|VivoBrowser|HeyTapBrowser|SamsungBrowser/.test(u) ? 'other' : 'chrome') : /Version\/[\d.]+.*Safari\//.test(u) ? 'safari' : 'other'; }
 /** 哪种设备：只分大类 */
 export function device(nav = navigator) { const u = nav.userAgent; return /iPhone/.test(u) ? 'iphone' : /iPad/.test(u) || nav.platform === 'MacIntel' && nav.maxTouchPoints > 1 ? 'ipad' : /Android/.test(u) ? 'android' : /Windows/.test(u) ? 'win' : /Mac/.test(u) ? 'mac' : /Linux|CrOS/.test(u) ? 'linux' : ''; }

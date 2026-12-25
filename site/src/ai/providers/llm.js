@@ -91,7 +91,7 @@ function freeFault(code, body) {
   if (code === 'free_net') return new ProviderError('quota', body, `你所在的网络今天用得太多，${freeBack()} 恢复。${OWN}`);
   if (code === 'free_month') return new ProviderError('quota', body, `你所在的网络这个月的免费次数用完了。${OWN}`);
   if (code === 'free_all') return new ProviderError('quota', body, `今天大家一起把免费额度用完了，${freeBack()} 恢复。${OWN}`);
-  if (code === 'free_voice') return new ProviderError('mic', body, /用完/.test(body) ? `今天的免费语音用完了，${freeBack()} 恢复` : MISS);
+  if (code === 'free_voice') { const spent = /用完/.test(body); return Object.assign(new ProviderError('mic', body, spent ? `今天的免费语音用完了，${freeBack()} 恢复` : MISS), { spent }); }
   return new ProviderError('server', body, code === 'free_busy' ? '免费模型现在太忙，过一会儿再试' : code === 'free_origin' ? '这个网址不能用免费模型，请在设置里填自己的 key' : '免费模型没有收下这次的内容。可以在设置里换成自己的 key');
 }
 

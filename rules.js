@@ -55,6 +55,12 @@ const TAIL = '(?:点赞|點贊|點讚|订阅|訂閱|转发|轉發|打赏|打賞|
 const GHOST = new RegExp(/^[（(【\s]*(?:(?:請|请)不吝|(?:优优|優優)独播|明[镜鏡](?:与|與|需要)|(?:(?:訂閱|订阅)[^和跟]{0,4}(?:转发|轉發|打赏|打賞|频道|頻道|明[镜鏡])|(?:点赞|點贊|點讚)[^和跟]{0,4}(?:订阅|訂閱|转发|轉發))TAIL|(?:中文)?字幕(?:由.{0,16}(?:社[区區群]|字幕[组組]|志[愿願]者)|by|志愿者|志願者|(?:製作|制作|提供)[\s:：人者]|组\s*[)）】]?\s*$)|(?:謝謝|谢谢)(?:大家)?(?:觀看|观看|收看|大家)[。！!.\s]*$|以下是普通话|用简体字和标点)/.source.replace('TAIL', TAIL), 'i');
 export const heard = t => { t = String(t || '').trim(); return GHOST.test(t) ? '' : t; };
 
+/** 听写快慢很不稳：多数两三秒，偶尔八九秒，和说了多长没关系。过一阵还没回来就再问一遍，谁先回来用谁的。more()：额度还够不够再问 */
+export async function sooner(run, more, ms) {
+  const first = run(); let t; first.catch(() => { });
+  try { if (await Promise.race([first.then(() => false), new Promise(r => { t = setTimeout(r, ms, true); })]) && await more()) return await Promise.any([first, run()]).catch(e => { throw e.errors[0]; }); return await first; } finally { clearTimeout(t); }
+}
+
 /** 只收网页自己录的那种 WAV：16k、16 位、单声道。时长按长度算，别的格式同样长度能多出几十倍时间。开头 64 个字符里不许夹别的：多一个换行，后面换头就会错位 */
 export const wav16 = a => { try { return /^[A-Za-z0-9+/]{64}/.test(a) && /^RIFF[\s\S]{4}WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data/.test(atob(a.slice(0, 60))); } catch { return false; } };
 /** 换成 CAF 的头再交给听写模型。解码器见到 WAV 会去猜里面是不是藏着 MP3：同样长度能多解出几百倍的时间，全算在站主头上；见到 CAF 不猜。头 72 字节，换掉原来的 48 字节（连同两个采样点） */
@@ -77,12 +83,18 @@ const RUN = ['look', 'guide', 'read', 'check', 'reply', 'delegate', 'hear', 'non
 export const ACTS = {
   open: ['new', 'back'], draw: ['pen', 'touch', 'mouse'], erase: [], move: [], copy: [], remove: [], undo: [], redo: [], view: [], jump: [], tool: ['pen', 'eraser', 'lasso'], style: [],
   board: ['new', 'open', 'remove', 'rename', 'backup', 'import'], live: ['own', 'auto', 'away'], ask: [], poke: [], say: [], type: [], call: RUN,
+  // heard：听到一句。个数是他说了几毫秒，用时是从说完到变成字。here 在他设备上听写的，net 中转听写的，own 用他自己的 key 听写的，none 有声音但没有话，miss 没听成
+  // turn：这一句的下场，用时是从他说完到有回应。said 导师说的话，local 程序替它回的一句，aside 当成旁边的人在聊天，join 他接着又说了一句、两句一起答，none 什么都没有，fail 出错
+  // voice：有没有真的放出声音，用时是等了多久才出声；none：叫它念了，没有声音。每次打开对话只有头一句有，后来变了才再有一条：念了几句、念了多久，能看出他答得对不对，所以不记
+  heard: ['here', 'net', 'own', 'none', 'miss'], turn: ['said', 'local', 'aside', 'join', 'none', 'fail'], voice: ['ok', 'none'],
+  // mode：开对话时开着哪几样。sound：在设置里试听，他说听到没有；none 是系统没念出来
+  mode: ['both', 'ears', 'voice', 'none'], sound: ['yes', 'no', 'none'],
   err: ['quota', 'auth', 'config', 'network', 'mic', 'closed', 'server', 'save', 'boot', 'do'], bug: /^[A-Za-z]{1,30}@[\w-]{1,24}\.js:\d{1,5}$/, set: ['free', 'gemini', 'openai', 'anthropic', 'compat'], hide: [], show: [],
 };
 const whole = (v, max) => (Number.isFinite(v) && v > 0 ? Math.min(Math.round(v), max) : 0);
 export const acts = L => (Array.isArray(L) ? L.slice(0, 200) : []).filter(e => Array.isArray(e) && typeof e[1] === 'string' && Object.hasOwn(ACTS, e[1])).map(([t, name, n, d, x]) => { const ok = ACTS[name], fit = typeof x === 'string' && (Array.isArray(ok) ? ok.includes(x) : ok.test(x)); return [whole(t, 3 * 864e5), name, whole(n, 1e15), whole(d, 864e5), fit ? x : '']; });
-const DEV = ['ipad', 'iphone', 'mac', 'win', 'android', 'linux'], WHERE = ['app', 'tab'];
-export const info = i => ({ dev: DEV.includes(i?.dev) ? i.dev : '', where: WHERE.includes(i?.where) ? i.where : '' });
+const DEV = ['ipad', 'iphone', 'mac', 'win', 'android', 'linux'], WHERE = ['app', 'tab'], BROWSER = ['safari', 'chrome', 'edge', 'firefox', 'wechat', 'other'];
+export const info = i => ({ dev: DEV.includes(i?.dev) ? i.dev : '', where: WHERE.includes(i?.where) ? i.where : '', ...(BROWSER.includes(i?.br) && { br: i.br }) });
 /** 一次来访的合计：画了几笔、开着对话多久、问了几次、回应了几次、出错几次、是不是已经切走 */
 export function tally(ev, was) {
   const s = { draw: 0, live: 0, on: 0, ask: 0, ans: 0, err: 0, ...was };

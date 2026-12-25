@@ -1,7 +1,7 @@
 // 免费试用的中转：别人打开网页、不填 key 就能用 AI。部署见同目录的 README.md。
 // key 只存在 Cloudflare 的加密变量里，绝不下发给网页。看图先用 DeepSeek（花钱的），当天的钱用完、它出错或没配 key 时换智谱的免费模型，再不行换 Cloudflare 自带的；听写用 Cloudflare 自带的。
 // 不能当通用代理用：模型、长度、图片张数由这里定死，导师的说明和工具只认网页自带的那几份。每人一共就那么多次，再按网络、全站、当天花的钱封顶。
-import { Bad, LIMIT, acts, caf, cost, dkey, fee, guess, heard, hearCost, info, logKey, num, origins, ours, print, tidy, wav16, zkey } from './rules.js';
+import { Bad, LIMIT, acts, caf, cost, dkey, fee, guess, heard, hearCost, info, logKey, num, origins, ours, print, tidy, wav16, zkey, sooner } from './rules.js';
 import { Log, Meter, today } from './meter.js';
 import PAGE from './log.html';
 export { Log, Meter };
@@ -100,11 +100,12 @@ async function hear(req, env, meter, who, C) {
   if (!C.all) throw new Bad(429, 'free_voice', '今天的免费语音用完了');      // PER_DAY 填 0：整个停掉
   const day = today(), audio = await read(req, LIMIT.speech); if (!wav16(audio)) throw new Bad(400, 'free_bad', '录音格式不对'); const { no: bad, net, wide } = await meter.enter(who.ip, who.id, C); if (bad) throw deny(bad);
   const s = Math.max(1, Math.round(audio.length * .75 / 32000)), n = hearCost(s), L = [['t:' + who.id, C.talk, 'you'], ['tn:' + net, C.talk * 5, 'net']], A = share(net, wide, C), back = A.map(a => a[0]), no = await meter.take(L, s), full = no || await meter.take(A, n); if (full && !no) await meter.give(L.map(m => m[0]), s, day); if (full) throw new Bad(429, 'free_voice', '今天的免费语音用完了');
-  const lang = new URL(req.url).searchParams.get('lang') || 'zh';
-  try { const r = await listen(env, audio, { task: 'transcribe', language: /^[a-z]{2}$/.test(lang) ? lang : 'zh', vad_filter: true, condition_on_previous_text: false, ...(lang === 'zh' && { initial_prompt: '以下是普通话，用简体字和标点。' }) }), more = Math.ceil(r?.transcription_info?.duration || 0) - s;
+  // 等得久了再问一遍：多花一份，所以只在今天的量还没用到一半时才问
+  const lang = new URL(req.url).searchParams.get('lang') || 'zh'; let spent = n;
+  try { const r = await sooner(() => listen(env, audio, { task: 'transcribe', language: /^[a-z]{2}$/.test(lang) ? lang : 'zh', vad_filter: true, condition_on_previous_text: false, ...(lang === 'zh' && { initial_prompt: '以下是普通话，用简体字和标点。' }) }), async () => { if (await meter.take(A.map(([k, max, why]) => [k, max / 2, why]), n)) return false; spent += n; return true; }, +env.HEAR_AGAIN || 2500), more = Math.ceil(r?.transcription_info?.duration || 0) - s;
     if (more > 1) { await meter.give(back, n - hearCost(s + more), day); await meter.give(L.map(m => m[0]), -more, day); }      // 真正听了多久由它说了算，多的补记
     return Response.json({ text: heard(r?.text) }); }
-  catch (e) { await meter.give(back, n, day); if (!await meter.take([['ft:' + who.id, 20, 'x'], ['ft:' + net, 100, 'x']], 1)) await meter.give(L.map(m => m[0]), s, day); console.log('听写', String(e?.message).slice(0, 200)); throw new Bad(503, 'free_voice', '免费语音现在用不了'); }
+  catch (e) { await meter.give(back, spent, day); if (!await meter.take([['ft:' + who.id, 20, 'x'], ['ft:' + net, 100, 'x']], 1)) await meter.give(L.map(m => m[0]), s, day); console.log('听写', String(e?.message).slice(0, 200)); throw new Bad(503, 'free_voice', '免费语音现在用不了'); }
 }
 /** 操作日志：网页一批批送来做过的动作。只留下单子上有的（rules.js 的 ACTS）。没设密码就没人看得到，那就不记 */
 async function note(req, env, ip) {

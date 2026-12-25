@@ -16,12 +16,20 @@ export function claudePlatform({ cfg }) {
     async makeBrain() { const b = await claudePageBrain(); if (!b) throw new ProviderError('config', '', '这个视图里不能使用 Claude，请在浏览器里登录 claude.ai 打开'); return b; },
     async makeLive() { return null; },
     async makeEars() { return browserEars(); },
-    async makeMouth() { return (await pageMouth()) || synth(cfg.lang); },
+    async makeMouth() { return (await pageMouth(() => synth(cfg.lang))) || synth(cfg.lang); },
   };
 }
 /** 平台朗读：同 SynthMouth 接口 */
-async function pageMouth() {
-  const t = await use('tts'); if (!t) return null; const subs = new Set(); let on = false;
-  t.onState(({ state }) => { const s = state === 'speaking'; if (s !== on) { on = s; hush(s); for (const f of subs) f(s ? 'speaking' : 'idle'); } });
-  return { get speaking() { return on; }, onState: f => { subs.add(f); return () => subs.delete(f); }, speak(s) { t.add(s).catch(() => { }); }, stop() { t.stop().catch(() => { }); } };
+async function pageMouth(spare) {
+  const t = await use('tts'); if (!t) return null; const subs = new Set(); let on = false, wait = false, alt = null, n = 0, left = [];
+  const tell = x => { for (const f of subs) f(x); };
+  // left：平台没念的。等平台把收下的念完再轮到它们，不然两个声音叠在一起
+  const more = () => { if (on || wait || !left.length) return; if (!alt && (alt = spare())) { alt.onSaid = M.said; alt.onState(tell); } for (const s of left.splice(0)) alt ? alt.speak(s) : M.said?.({ ok: false, wait: 0, ms: 0 }); };
+  t.onState(({ state }) => { const s = state === 'speaking'; wait = state === 'starting'; if (s === on) return more(); on = s; hush(s); if (!s) more(); if (s || !alt?.speaking) tell(s ? 'speaking' : 'idle'); });
+  const M = {
+    get speaking() { return on || !!alt?.speaking; }, onState: f => { subs.add(f); return () => subs.delete(f); }, stop() { n++; left = []; alt?.stop(); t.stop().catch(() => { }); }, set onSaid(f) { this.said = f; if (alt) alt.onSaid = f; },
+    // 没给权限、念得太勤、正忙：平台不出声，也只在这里说一声。换成系统自带的声音念；被我们叫停的不补
+    speak(s) { if (left.length || alt?.speaking) { left.push(s); return more(); } const k = n; t.add(s).catch(e => { if (k !== n || /cancel|abort/i.test(e?.code || e?.name || '')) return; left.push(s); setTimeout(() => { if (k === n) more(); }, 300); }); },      // 等 0.3 秒：平台“开始念”的消息可能比拒绝晚到
+  };
+  return M;
 }

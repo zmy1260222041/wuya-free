@@ -257,40 +257,62 @@ export class Speaker {
 /* ---------- 系统朗读 ---------- */
 // 朗读走系统自己的音频通道，网页的回声消除管不到它，所以朗读期间和余音里两种耳朵都不收
 const synth = { on: false, until: 0, cancelled: -1e9 };
-const hushed = () => synth.on || synth.hold || performance.now() < synth.until;
+export const hushed = () => synth.on || synth.hold || performance.now() < synth.until;
 /** 先不收音，等他读完“会发给谁”。和朗读时的 hush 分开记，念完一句不会把它冲掉 */
 export function hold(on) { synth.hold = on; }
 export function hush(on) { synth.on = on; if (!on) synth.until = performance.now() + 300; }
 
+const ODD = /^(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/, langOf = v => (v.lang || '').replace('_', '-').toLowerCase();
+/** 用哪个声音念，按先后排好。全是本机声音的（Safari）和列表还没到的，交给系统：用的是他在系统里选的那个。
+ *  混着联网声音的（Chrome、Edge）先挑本机的：“Google 普通话”要连 Google，连不上时不出声，也不报错 */
+export function voicesFor(lang, all = globalThis.speechSynthesis?.getVoices?.() || []) {
+  const L = lang.toLowerCase(), same = all.filter(v => langOf(v) === L), mine = same.length ? same : all.filter(v => langOf(v).split('-')[0] === L.split('-')[0]);
+  if (!mine.length || all.every(v => v.localService)) return [null];
+  const score = v => (v.localService ? 8 : 0) - (ODD.test(v.name) ? 4 : 0) + (v.default ? 2 : 0) + (/premium|enhanced|高音质|优化音质/i.test(v.name) ? 1 : 0);
+  return mine.sort((x, y) => score(y) - score(x));
+}
+/** 这么久还没开始就当念不出来，有别的声音就换一个；只有这一个声音，或者是要联网的声音，多等一会儿：有的要两三秒才出声。连着两句没出声，歇一会儿再试。LONG：开始以后最多念这么久；念完得比 LEAST_MS 还快，等于没念 */
+const START = 2000, PATIENT = 6000, REST = 60e3, LONG = n => 3000 + 400 * n, LEAST_MS = n => 40 * n;
 export class SynthMouth {
   static get supported() { return typeof globalThis.speechSynthesis === 'object' && !!speechSynthesis; }
-  lang = 'zh-CN'; speaking = false;
-  #q = []; #cur = null; #timer = 0; #cbs = new Set();
-  speak(sentence) { const s = sentence.trim(); if (!s) return; this.#q.push(s); this.#set(true); this.#next(); }
-  stop() {
-    this.#q = []; clearTimeout(this.#timer);
-    if (this.#cur) { this.#cur = null; this.#cancel(); }
-    this.#set(false);
-  }
+  /** 每句念完说一声结果：{ ok 有没有真的出声, wait 多久才开始, ms 念了多久 }。被叫停的不说 */
+  lang = 'zh-CN'; speaking = false; onSaid = null;
+  #q = []; #run = 0; #busy = false; #cbs = new Set(); #cut = null; #mute = new Set(); #dead = 0; #rest = 0; #now = '';
+  speak(sentence) { const s = sentence.trim(); if (!s) return; if (performance.now() < this.#rest && !(synth.good > this.#rest - REST)) { this.onSaid?.({ ok: false, wait: 0, ms: 0 }); return; } this.#q.push(s); this.#set(true); if (!this.#busy) this.#loop(); }
+  stop() { this.#q = []; this.#now = ''; this.#run++; this.#busy = false; this.#cut?.(); this.#set(false); }
+  /** 他开口了：还没出声的收回来，等他说完再念。已经在出声的不动，返回空的 */
+  take() { if (!this.speaking || synth.on) return []; const L = [this.#now, ...this.#q].filter(Boolean); this.#now = ''; this.stop(); return L; }
   /** cb('speaking' | 'idle') → off */
   onState(cb) { this.#cbs.add(cb); return () => this.#cbs.delete(cb); }
-  #cancel() { speechSynthesis.cancel(); synth.cancelled = performance.now(); }
-  #next() {
-    if (this.#cur) return;
-    clearTimeout(this.#timer); if (!this.#q.length) return this.#set(false);
-    // iPadOS 27 之前，cancel 之后紧接着的 speak 会被一起丢掉
-    const wait = synth.cancelled + 250 - performance.now(); if (wait > 0) { this.#timer = setTimeout(() => this.#next(), wait); return; }
-    const u = this.#cur = new SpeechSynthesisUtterance(this.#q.shift());   // 留着引用，否则可能被回收而收不到 end
-    u.lang = this.lang;   // 不指定 voice：列表是异步加载的，且系统会按语言用用户在设置里选的那个声音
-    const done = () => { if (this.#cur === u) { this.#cur = null; this.#next(); } };
-    u.onend = u.onerror = done;
-    this.#timer = setTimeout(() => { if (this.#cur === u) { this.#cancel(); done(); } }, 5000 + 500 * u.text.length);   // 进后台等情况下 end 可能永远不来
-    if (speechSynthesis.paused) speechSynthesis.resume();      // 从后台回来可能停在暂停上
-    speechSynthesis.speak(u);
+  async #loop() {
+    const run = this.#run, mine = () => run === this.#run; this.#busy = true;
+    while (this.#q.length) {
+      const text = this.#now = this.#q.shift(); let r = null;
+      for (let k = 0; k < 2 && !r?.ok && !(r?.hung && voicesFor(this.lang).length < 2); k++) {        // 没出声就换个声音再念一次。只有这一个声音、又是等不来的，不再等第二遍
+        for (let w; mine() && (w = synth.who && synth.who !== this ? 60 : synth.cancelled + 250 - performance.now()) > 0;) await new Promise(f => setTimeout(f, w));      // 另一张嘴（试听）正念着就等它念完：排在它后面的话，等的工夫会被当成没出声。iPadOS 27 之前，cancel 之后紧接着的 speak 会被一起丢掉
+        if (!mine()) return; r = await this.#say(text).catch(() => ({ ok: false, wait: 0, ms: 0 })); if (!mine()) return;      // 哪一步抛错都当没念出来：不接住的话，嘴会一直“忙着”，以后再也不出声
+      }
+      this.#now = ''; this.#dead = r.ok ? 0 : this.#dead + 1; if (this.#dead >= 2) { this.#rest = performance.now() + REST; this.#q = []; } this.onSaid?.(r);
+    }
+    this.#busy = false; this.#set(false);
   }
+  #say(text) {
+    const L = voicesFor(this.lang), v = L.find(v => !this.#mute.has(v?.name)) ?? L[0], t0 = performance.now(); let at = 0, timer = 0;
+    return new Promise(res => {
+      const u = this.u = new SpeechSynthesisUtterance(text); synth.who = this;      // 留着引用，否则可能被回收而收不到 end
+      const done = (ok, cut) => { clearTimeout(timer); synth.who = null; u.onstart = u.onboundary = u.onend = u.onerror = this.#cut = null; if (cut) { speechSynthesis.cancel(); synth.cancelled = performance.now(); } if (ok) { synth.on = false; synth.good = performance.now(); synth.until = performance.now() + 800; } else this.#off(); if (ok) this.#mute.delete(v?.name); else if (ok === false) this.#mute.add(v?.name); if (this.#mute.size >= L.length) this.#mute.clear(); res({ ok: !!ok, hung: !!cut, wait: (at || performance.now()) - t0, ms: at ? performance.now() - at : 0 }); };
+      u.lang = v?.lang || this.lang; try { if (v) u.voice = v; } catch { /* 用系统的 */ } this.#cut = () => done(null, true);
+      u.onstart = u.onboundary = () => { if (at) return; at = performance.now(); synth.on = true;      // 真的出了声才把耳朵堵上：还没出声、卡住了，他说的话照样要听见
+        clearTimeout(timer); timer = setTimeout(() => done(true, true), LONG(text.length)); };      // 进后台等情况下 end 可能永远不来
+      u.onend = () => done(performance.now() - (at || t0) > LEAST_MS(text.length)); u.onerror = () => done(at > 0 && performance.now() - at > LEAST_MS(text.length));
+      timer = setTimeout(() => done(false, true), L.length > 1 && v?.localService ? START : PATIENT); if (speechSynthesis.paused) speechSynthesis.resume(); try { speechSynthesis.speak(u); } catch { done(false); }      // 从后台回来可能停在暂停上
+    });
+  }
+  /** 声音停了：再等一小会儿让余音过去，耳朵就打开 */
+  #off() { if (synth.on && !synth.who) { synth.on = false; synth.until = performance.now() + 300; } }
   #set(on) {
     if (on === this.speaking) return;
-    this.speaking = synth.on = on; if (!on) synth.until = performance.now() + 300;
+    this.speaking = on; if (!on) { this.#off(); synth.until = Math.min(synth.until, performance.now() + 300); }
     for (const cb of this.#cbs) cb(on ? 'speaking' : 'idle');
   }
 }
@@ -357,8 +379,12 @@ export class BrowserEars {
 }
 
 /* ---------- 端点检测 + 云端转写 ---------- */
-// 以 40 ms 帧计：预录 6 帧，连续 3 帧响算开口，静默 18 帧（720 ms）算说完，响声不足 8 帧（320 ms）丢弃，最长 625 帧（25 s）
-const PRE = 6, ONSET = 3, HANG = 18, LEAST = 8, MOST = 625;
+// 以 40 ms 帧计：预录 6 帧，连续 3 帧响算开口，静默 14 帧（560 ms）算说完，响声不足 6 帧（240 ms）丢弃，最长 300 帧（12 s）。断早了不要紧：他接着说，前后几段会拼在一起再问
+const PRE = 6, ONSET = 3, HANG = 14, LEAST = 6, MOST = 300;
+/** 听写最多等这么久：太久没回来就当没听成，请他再说一遍，比让他干等一分钟强 */
+const SLOW = s => 10e3 + 1200 * s, NOISY = 3, SPARSE = 5000;      // 连着 NOISY 段都没听出话：多半是一直有响声，这时每 SPARSE 毫秒才送一次，中间的攒在一起，一段都不丢
+// 响不响：先滤掉 150 Hz 以下的嗡嗡声；底噪取最近 4 秒里排在一成处的那一帧。他说着的时候，还得有他自己音量的一成：旁边的人声、风扇声小得多，不算他还在说
+const HP = .945, FLOOR = .1, ON = 3.2, KEEP = 2, NEAR = .1;
 
 export function wav16k(frames, rate) {
   const all = new Int16Array(frames.reduce((n, f) => n + f.pcm.length, 0)); let at = 0; for (const f of frames) { all.set(f.pcm, at); at += f.pcm.length; }
@@ -374,7 +400,9 @@ export function wav16k(frames, rate) {
  */
 export class VadEars {
   #mic; #transcribe; #h = null; #off = null; #jobs = Promise.resolve();
-  #buf = []; #floor = []; #talking = false; #told = false;
+  #buf = []; #floor = []; #talking = false; #told = false; #wait = 0; #empty = 0; #sentAt = -1e9; #saved = []; #said = 0; #later = 0; #base = 0; #past = [0, 0];
+  /** 定稿就是一句说完了：已经静了半秒多，又等了一趟听写。不用再等他是不是还有话 */
+  ends = true;
   constructor({ mic, transcribe }) { this.#mic = mic; this.#transcribe = transcribe; }
   start(h) {
     this.#halt(); h = this.#h = { ...h, ctl: new AbortController() };          // 每次 start 是独立的一轮，旧一轮的转写结果回来时作废
@@ -386,34 +414,43 @@ export class VadEars {
   }
   get level() { return this.#mic.level; }
   stop() { this.#halt(); this.#mic.close(); }
-  #halt() { this.#h?.ctl.abort(); this.#h = null; this.#off?.(); this.#off = null; this.#buf = []; }
+  #halt() { this.#h?.ctl.abort(); this.#h = null; this.#off?.(); this.#off = null; this.#buf = []; this.#saved = []; this.#wait = this.#empty = this.#said = 0; clearTimeout(this.#later); }
+  /** 滤掉低频以后有多响。声音一停，滤波器会拖一点尾巴：每帧开头那几毫秒不算，不然两下短响会算成三帧 */
+  #loud(p) { let [a, y] = this.#past, s = 0; const skip = p.length >> 2; for (let i = 0; i < p.length; i++) { y = HP * (y + p[i] - a); a = p[i]; if (i >= skip) s += y * y; } this.#past = [a, y]; return Math.sqrt(s / (p.length - skip)) / 32768; }
+  /** 他这一句大概多响：响的那些帧里排在八成处的。刚开口还说不准，算 0 */
+  #voice() { const v = this.#buf.filter(f => f.loud).map(f => f.rms).sort((a, b) => a - b); return v.length < 8 ? 0 : v[Math.floor(v.length * .8)]; }
   #frame(pcm) {
-    const rms = rmsOf(pcm) / 32768, deaf = !this.#mic.enabled || hushed();
-    // 底噪取最近 4 秒里最安静的一帧：说话总有停顿，持续的噪声则会在 4 秒内被吸收
-    if (!deaf && rms) { this.#floor.push(rms); if (this.#floor.length > 100) this.#floor.shift(); }
-    const loud = !deaf && rms > Math.max(0.002, Math.min(...this.#floor)) * (this.#talking ? 2 : 3.2);
+    const rms = this.#loud(pcm), deaf = !this.#mic.enabled || hushed();
+    if (!deaf && (rms || this.#floor.length > 1)) { this.#floor.push(rms); if (this.#floor.length > 100) this.#floor.shift(); }
+    // 他说着的时候，底噪用开口那一刻的：拿他自己的声音来估，一句说得平一点，没说完就会当他停了。响了四秒还不停，才重新估：多半是开了风扇
+    const base = this.#talking && this.#buf.length < 100 ? this.#base : this.#base = this.#floor.slice().sort((a, b) => a - b)[Math.floor(this.#floor.length * FLOOR)], loud = !deaf && rms > Math.max(this.#talking ? 0.0013 : 0.002, base) * (this.#talking ? KEEP : ON) && (!this.#talking || rms > NEAR * this.#voice());
     const b = this.#buf; b.push({ pcm, rms, loud });
     if (!this.#talking) {
-      if (b.length >= ONSET && b.slice(-ONSET).every(f => f.loud)) this.#talking = true;
+      if (b.length >= ONSET && b.slice(-ONSET).every(f => f.loud)) { this.#talking = true; for (const f of b.slice(0, -ONSET)) f.loud = false; }      // 之前零星响的几下不算在他头上
       else if (b.length >= PRE + ONSET) b.shift();
       return;
     }
-    if (!this.#told && b.filter(f => f.loud).length >= LEAST) { this.#told = true; this.#h.onPartial?.(''); if (!this.#h) return; }
-    const quiet = b.length - 1 - b.findLastIndex(f => f.loud);
-    if (quiet >= HANG) { this.#emit(b.length - HANG + PRE); this.#buf = b.slice(-PRE); this.#talking = false; }
+    const quiet = b.length - 1 - b.findLastIndex((f, i) => f.loud && (b[i - 1]?.loud || b[i + 1]?.loud));      // 孤零零响一下的（敲键盘、放杯子）不算他还在说
+    if (!this.#told && b.slice(0, b.length - quiet + PRE).filter(f => f.loud).length >= LEAST) { this.#told = true; this.#h.onPartial?.(''); if (!this.#h) return; }      // 只数真会送出去的那一段：报过“有人在说话”，就一定有下文
+    if (quiet >= HANG) { this.#emit(b.length - quiet + PRE, quiet); this.#buf = b.slice(-PRE); this.#talking = false; }
     else if (b.length >= MOST) {                    // 太长：在最后 3 秒里最安静的地方断开，不切碎字
       let cut = b.length - 75; for (let i = cut; i < b.length; i++) if (b[i].rms < b[cut].rms) cut = i;
       this.#emit(cut);
     }
   }
-  #emit(n) {
-    const frames = this.#buf.splice(0, n), h = this.#h; this.#told = false;
-    if (frames.filter(f => f.loud).length < LEAST) return;
-    const job = async () => {                       // 逐个转写，保证先说的先出
-      if (this.#h !== h) return; let text = '', err = null;
-      try { text = await this.#transcribe(wav16k(frames, this.#mic.rate), h.lang, h.ctl.signal); } catch (e) { err = netError(e); }
-      if (this.#h !== h) return;
-      if (err) h.onError?.(err); else h.onFinal((text || '').trim());
+  #emit(n, quiet = 0) {
+    const frames = this.#buf.splice(0, n), h = this.#h, end = performance.now() - quiet * FRAME * 1000, ms = Math.round((frames.findLastIndex(f => f.loud) - frames.findIndex(f => f.loud) + 1) * FRAME * 1000), told = this.#told; this.#told = false;
+    if (frames.filter(f => f.loud).length < LEAST && !told) return;
+    clearTimeout(this.#later); const rest = this.#sentAt + SPARSE - performance.now(); this.#saved.push(...frames); this.#said += ms;
+    if (this.#empty >= NOISY && rest > 0 && this.#saved.length < MOST) { this.#later = setTimeout(() => { if (this.#h === h) this.#send(h, end); }, rest); return; } this.#send(h, end);
+  }
+  /** 送去听写。每句说完马上送，不排队等前一句：前一句卡住了，不能把后面的都堵着；交出去还是先说的在前 */
+  #send(h, end) {
+    const frames = this.#saved.splice(0), ms = this.#said; this.#said = 0; this.#sentAt = performance.now(); this.#wait++; h.onSent?.(); let t; const late = new Promise((_, no) => { t = setTimeout(() => no(new ProviderError('server', 'dictation too slow', '听写太慢')), SLOW(frames.length * FRAME)); });
+    const got = Promise.race([(async () => this.#transcribe(wav16k(frames, this.#mic.rate), h.lang, h.ctl.signal))(), late]).then(x => [String(x || '').trim(), null], e => ['', netError(e)]).finally(() => clearTimeout(t));
+    const job = async () => {
+      const [text, err] = await got; if (this.#h !== h) return; this.#wait--; this.#empty = text ? 0 : this.#empty + 1;
+      if (err) (h.onMiss || h.onError)?.(err, this.#told || this.#wait > 0); else h.onFinal(text, this.#told || this.#wait > 0, { ms, ago: Math.max(0, performance.now() - end), by: 'net' });      // 第二个：他已经在说下一句了
     };
     this.#jobs = this.#jobs.then(job, job);
   }

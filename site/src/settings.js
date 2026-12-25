@@ -27,8 +27,8 @@ export function whom(cfg, plat, VOICES) { if (cfg.brain === 'free') return ' Dee
 let draft = '';       // 填在框里、还没存下的 key。关掉设置也先留着：下次打开还在框里，说明为什么没存
 let cur = null;       // 现在开着的是哪一次：上一次打开时发出去的测试回来得晚，不能再重画
 /** 设置页：所有选项都在这里，外面的按钮只管开关。改动立刻生效；key 填好后自动试一次 */
-export function openSettings({ cfg, plat, VOICES, apply, reset, side, keepLog }) {
-  const { KINDS, usesKeys } = plat, body = $('setBody'), me = cur = {}; let state = null, more = false, run = 0, note = '';       // state：key 的测试结果 {cls, text}
+export function openSettings({ cfg, plat, VOICES, apply, reset, side, keepLog, sound = () => { }, quiet = () => { } }) {
+  const { KINDS, usesKeys } = plat, body = $('setBody'), me = cur = {}; let state = null, more = false, run = 0, note = '', tried = null, trial = null;       // tried：试听到哪一步了，trial：正在念的那张嘴，再点一下就先叫它停。state：key 的测试结果 {cls, text}
   const field = (label, input, note) => { const id = 'f' + Math.random().toString(36).slice(2, 8); input.id = id; const f = el('div', { className: 'f' }, el('label', { htmlFor: id, textContent: label }), input); if (note) f.append(typeof note === 'string' ? el('small', { textContent: note }) : note); return f; };
   const select = (opts, val, on) => { const s = el('select'); for (const [v, t] of opts) s.append(el('option', { value: v, textContent: t, selected: v === val })); let at = -1e3; s.onkeydown = () => { at = performance.now(); }; s.onchange = () => on(s.value, performance.now() - at < 99); return s; };      // 第二个参数：是用方向键换的，可能只是路过
   const seg = (label, opts, val, on) => { const s = el('div', { className: 'seg' }); s.setAttribute('role', 'radiogroup'); s.setAttribute('aria-label', label); for (const [v, t] of opts) { const b = el('button', { type: 'button', textContent: t, onclick: () => { on(v); draw(); } }); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', v === val); s.append(b); } return s; };
@@ -91,8 +91,16 @@ export function openSettings({ cfg, plat, VOICES, apply, reset, side, keepLog })
       field('接口地址', text('url', cfg.bases[k], K.base || 'https://', rebase), '一般留空。连不上，或服务商不允许网页直连时，填你自己的中转地址。')); D.ontoggle = () => { more = D.open; };
     return [h3('模型'), ...(keyOf(cfg, k) ? [] : [el('p', { className: 'why', textContent: KINDS.free && !Object.values(cfg.keys).some(Boolean) ? '还没填 key。不填就关掉设置的话，会换回免费试用。' : `接上一个模型，角上的对话按钮才能打开。${KINDS.free ? '也可以在下面选回免费试用。' : ''}` })]), ...F, D];
   }
+  /** 试听一句。念没念出来程序知道；他听没听到，只有他知道 */
+  async function listen() {
+    quiet(); trial?.stop(); plat.unlock(); const now = tried = {      // 导师正念着就先停下：两张嘴共用一个系统朗读，排在后面的会被当成没出声
+      text: '正在念：「能听到我说话吗？」' }; draw(); const m = await plat.makeMouth(), end = ok => { if (tried !== now || me !== cur) return; if (!ok) sound('none'); tried = ok ? { done: 1, ask: 1, text: '念完了，听到了吗？' } : { done: 1, cls: 'bad', text: m ? '系统没有念出来。把浏览器整个退出，再打开试一次；还是不行，就换一个浏览器。' : '这个浏览器不会朗读，换 Safari 或 Chrome 打开。' }; draw(); };
+    if (!m) return end(false); if (tried !== now) return; trial = m; m.onSaid = r => end(r.ok); m.onState(s => { if (s === 'idle') end(true); }); m.speak('能听到我说话吗？');
+  }
+  const answer = yes => { sound(yes ? 'yes' : 'no'); tried = { done: 1, text: yes ? '好，声音没问题。' : '声音念出来了，只是没传到你这里。看看音量是不是关着，声音是不是送去了蓝牙耳机，这个标签页有没有静音。' }; draw(); };
+  const hearing = () => { const B = (t, f) => el('button', { type: 'button', textContent: t, onclick: f }), f = el('div', { className: 'f try' }, B('试听一句', listen)); if (tried) { const s = el('small', { className: tried.cls || '', textContent: tried.text }); s.setAttribute('role', 'status'); f.append(s, ...(tried.ask ? [B('听到了', () => answer(true)), B('没听到', () => answer(false))] : [])); } return f; };
   function talk(k) {
-    const V = VOICES[cfg.voiceMode], F = [flip('听我说话', cfg.hear, v => { cfg.hear = v; if (!v) reset(); }, cfg.hear ? '' : '不开麦克风。写在图上就行，也可以打字。'), flip('念出回答', cfg.voiceOn, v => { cfg.voiceOn = v; }, cfg.voiceOn ? '' : '只在屏幕上显示文字。')];
+    const V = VOICES[cfg.voiceMode], F = [flip('听我说话', cfg.hear, v => { cfg.hear = v; if (!v) reset(); }, cfg.hear ? '' : '不开麦克风。写在图上就行，也可以打字。'), flip('念出回答', cfg.voiceOn, v => { cfg.voiceOn = v; }, cfg.voiceOn ? '' : '只在屏幕上显示文字。'), ...(cfg.voiceOn && !V.vendor ? [hearing()] : [])];
     if (usesKeys && k !== 'free') {
       F.push(field('什么时候问我', seg('什么时候问我', [['quiet', '我开口才问'], ['normal', '停笔时问'], ['more', '勤一点']], cfg.pace, v => { cfg.pace = v; apply(); }), cfg.pace === 'quiet' ? '不会自己开口问。说「问我一个」，或者圈住一块在圈里点一下，它才问。' : `打开时先看一遍，有就问。之后只在你停笔时开口，两次至少隔 ${PACE[cfg.pace].gap / 60000} 分钟。`),
         field('语音方式', select(Object.entries(VOICES).map(([i, x]) => [i, x.label]), cfg.voiceMode, change(v => { cfg.voiceMode = v; delete cfg.freeVoice; })), V.vendor && voiceBlocked(cfg) && !(V.relay && !cfg.relay) ? el('small', { className: 'bad', textContent: voiceBlocked(cfg) }) : V.note || (!V.vendor && !/^(gemini|openai)$/.test(k) ? plat.where === 'app' ? '主屏幕 App 里系统听写不可靠，先关掉了。想用说的，换成 Gemini 或 OpenAI 的语音。' : '听写用浏览器自带的语音识别，声音可能交给系统厂商处理。' : '')));
@@ -124,7 +132,7 @@ export function openSettings({ cfg, plat, VOICES, apply, reset, side, keepLog })
       field('纸面', seg('纸面', [['auto', '跟随系统'], ['light', '白'], ['dark', '黑']], cfg.theme, v => { cfg.theme = v; apply(); })),
       el('details', { id: 'hands' }, el('summary', { textContent: '手势' }), el('dl', { className: 'keys' }, ...[['双指张合', '放大、缩小，几乎没有尽头'], ['拖底部刻度', '一下跨很多倍'], ['圈住再点一下', '对话开着时，问的就是这一块'], ['双击', '钻进细节，再双击回来'], ['双指轻点', '撤销，三指是重做'], ['点工具环圆心', '换颜色和粗细'], ['按住圆心拖', '挪动工具环']].flatMap(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })]))));
     if (plat.where === 'tab') body.append(h3('装成 App'), el('p', { className: 'why', textContent: '点浏览器的“分享”，选“添加到主屏幕”（没看到就先点“查看更多”），再从主屏幕打开：全屏，断网也能画，系统也不会因为久不打开就清掉画板。那边是空的，画板和 key 不会自动带过去：先在画板列表里备份，到那边导入。' }));
-    if (keepLog) body.append(h3('操作日志'), flip('提供操作日志，帮忙改进', keepLog.on(), keepLog.set, keepLog.on() ? '不记录任何文字和内容：你画的图、写的字、说的话、和导师的对话、画板名、key，都不会记。只记动作，比如“画了 3 笔”“打开了对话”，还有用了多久、有没有报错、哪种设备、从哪里打开。只用一个随机编号区分设备，不知道你是谁。留 30 天。关掉就不再记，以前记下的也删掉。' : '没有在记，以前记下的也会删掉。'));
+    if (keepLog) body.append(h3('操作日志'), flip('提供操作日志，帮忙改进', keepLog.on(), keepLog.set, keepLog.on() ? '不记录任何文字和内容：你画的图、写的字、说的话、和导师的对话、画板名、key，都不会记。只记动作，比如“画了 3 笔”“打开了对话”，还有用了多久、有没有报错、哪种设备和浏览器、从哪里打开；开着对话时，开没开听和念、每句话听到没有、说了多久、多久才回、是不是当成旁边的人在聊天，导师念没念出声（头一句记一次，变了再记）；试听时你点的是听到还是没听到。只用一个随机编号区分设备，不知道你是谁。留 30 天。关掉就不再记，以前记下的也删掉。' : '没有在记，以前记下的也会删掉。'));
     $('dSet').scrollTop = at;
   }
   if (keyOf(cfg, cfg.brain)) draft = '';
