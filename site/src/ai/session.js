@@ -74,7 +74,7 @@ export class Assistant {
   into(box, f) { const keep = this.sink; this.sink = box || keep; try { return f(); } finally { this.sink = keep; } }
 
   /* ---------- 开关 ---------- */
-  setEyes(on) { this.eyes = on; this.owe = this.owed = false; this.stray = 0; if (on) { this.lastLook = performance.now(); this.dirty = true; this.lastSig = ''; this.limited = false; this.unseen = this.blank = 0; this.readAt = -1e9; this.tutor.engaged(); } else { this.watch.offered = 0; this.watch.reply = this.watch.was = false; if (this.job?.type === 'look') this.job.ctl.abort(); } this.set(this.idleState()); }      // 关掉以后，刚才那句征询就不作数了
+  setEyes(on) { this.eyes = on; this.owe = this.owed = this.unheard = false; this.stray = 0; if (on) { this.lastLook = performance.now(); this.dirty = true; this.lastSig = ''; this.limited = false; this.unseen = this.blank = 0; this.readAt = -1e9; this.tutor.engaged(); } else { this.watch.offered = 0; this.watch.reply = this.watch.was = false; if (this.job?.type === 'look') this.job.ctl.abort(); } this.set(this.idleState()); }      // 关掉以后，刚才那句征询就不作数了
   /** 关掉立刻没声音；已经在路上的回答只留字幕 */
   setVoice(on) { this.voice = on; if (!on) this.hushUp(); this.live?.setMuted?.(!on); }
 
@@ -133,7 +133,8 @@ export class Assistant {
         this.chatty = (this.stray || 0) > 2 && !this.bitsOf(this.pend).some(x => this.toMe(x)); const ms = more && t ? 30000 : intent(this.pend, off) ? W.cmd : Math.max((o ? W.open : W.idle) - (at.ago || 0), 0, this.slow()); this.pendTill = performance.now() + Math.min(ms + 300, o ? THRIFT.gap : 1200); if (!more && ms > HOLD) { if (this.full() > HOLD && (!this.stray || this.sure(this.pend))) this.ui.rush?.(); this.ui.caption('user', this.pend, false); } send(ms);      // 额度有限的平台：接连几句攒在一起问；连着几次说的都和图无关（多半是旁人在聊天），隔得更久；有问题开着时他随时可能答，少隔一点
       },
       onMiss: (e, more = false) => {      // 一句没听成：耳朵还开着，请他再说一遍。连着几句都不成，或额度、key 有问题，才算听不了
-        if (!mine()) return; this.h.heard?.('miss'); if (e.offline || e.spent || /^(quota|auth|config)$/.test(e.code) || (this.misses = (this.misses || 0) + 1) >= MISS) return this.earError(e); if (more) { this.lost = true; return; } this.lost = false; this.hearing = 0; if (this.pend) send(0); else this.again();
+        if (!mine()) return; this.h.heard?.('miss'); if (e.offline || e.spent || /^(quota|auth|config)$/.test(e.code) || (this.misses = (this.misses || 0) + 1) >= MISS) return this.earError(e); if (more) { this.lost = true; return; } this.lost = false; this.hearing = 0; if (this.pend) { this.unheard = true; send(0); } else this.again();      // 前面还压着一句：先送它。它要是旁人说的，没人接，就轮到请他重说
+       
       },
       onError: e => { if (!mine()) return; this.earError(e); },
     });
@@ -224,7 +225,7 @@ export class Assistant {
       if (type === 'guide') this.owe = false;      // 他自己要看过了，不用再补
       const talk = spoken && !sink, aside = talk && by && !leak && !cx.leak;      // aside：模型明说了是在跟旁边的人说话。只回“无”不算，那多半是没想好怎么接
       if (talk && !out && !aside && cx.nudge && mark === (this.uttered || 0)) { this.watch.nudge = ''; this.act.h.nudge(cx.nudge); }      // 他是说出来的，正等着听：不用留到他停住才说
-      if (chat && !aside && (out || this.act.acts !== acts || cx.verdict)) { this.stray = 0; this.wasOffer = null; } else if (talk && aside && !this.sure(text)) { this.stray = (this.stray || 0) + 1; this.first('aside'); this.unsay(text); const o = this.wasOffer; if (o && o === K.open && !this.watch.offered) { this.watch.reply = false; this.watch.offered = Math.max(this.watch.c, 1); this.ui.add(OFFER); } }
+      if (chat && !aside && (out || this.act.acts !== acts || cx.verdict)) { this.stray = 0; this.wasOffer = null; this.unheard = false; } else if (talk && aside && !this.sure(text)) { this.stray = (this.stray || 0) + 1; this.first('aside'); this.unsay(text); const o = this.wasOffer; if (o && o === K.open && !this.watch.offered) { this.watch.reply = false; this.watch.offered = Math.max(this.watch.c, 1); this.ui.add(OFFER); } }
       if (out && own) { this.ui.caption('ai', out, true); this.say('ai', out); }
       if (talk && out && !leak && !K.open && !cx.verdict && res.calls.some(c => c.name === 'gap')) { const g = this.pick(); g ? this.act.ask(g, { asked: true }) : this.act.h.said('这一遍没看出要问的。你挑一处，讲给我听？'); }
       else if (talk ? (!out || leak) && mark === (this.uttered || 0) : this.act.acts === acts && !cx.quiet && !reading) { this.canned = true; this.into(sink, () => this._echo(type, { leak: leak || cx.leak, noted: max - cx.left, out, none, spoken, aside, text })); this.canned = false; }
@@ -245,7 +246,7 @@ export class Assistant {
     if (type === 'check') return say('我还没看明白你的意思，能用一句话说给我听吗？');
     if (type !== 'reply' && type !== 'delegate' || out || none && type === 'delegate' && !noted) return;      // 和语音助手闲聊、自言自语，不用接话
     // 他在跟旁边的人说话：明明听清了，就不能说没听清；那是他的私事，也不该接。不出声、不写字，他那句话从屏幕上收走，也不留在对话里再发给模型。前一句的回答还没念的，照样念
-    if (aside && !this.sure(text)) { if (!this.pend && !this.queue && performance.now() >= (this.hearing || 0)) this.ui.caption('user', '', true, true); this.kept?.splice(0).forEach(t => this.aloud(t, this.keptAt)); return; }
+    if (aside && !this.sure(text)) { if (!this.pend && !this.queue && performance.now() >= (this.hearing || 0)) this.ui.caption('user', '', true, true); this.kept?.splice(0).forEach(t => this.aloud(t, this.keptAt)); if (this.unheard) { this.unheard = false; this.again(); } return; }
     if (this.bitsOf(text).some(hail)) return cur ? this.act.h.nudge('我在，听得到。刚才那一问，你想到哪了？') : say('我在，听得到。你想弄懂什么？');
     if (cur) return noted ? back('有。先把这一问想完，再接着问你。') : spoken ? this.act.h.nudge(this.turnOf(['我在听。这一问，你先想到什么？', '说说看，只说一个词也行。', '不用一次说全。你最先想到的是什么？'])) : say('我没听明白，换句话再说一次。');
     const g = aside ? null : this.pick(); if (g) return this.act.ask(g, { asked: true }); if (!spoken) return say('我这边没看出要问的。换句话再说一次，或者圈出你没把握的地方。');
