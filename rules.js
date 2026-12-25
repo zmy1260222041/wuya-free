@@ -84,7 +84,7 @@ export const ACTS = {
   open: ['new', 'back'], draw: ['pen', 'touch', 'mouse'], erase: [], move: [], copy: [], remove: [], undo: [], redo: [], view: [], jump: [], tool: ['pen', 'eraser', 'lasso'], style: [],
   board: ['new', 'open', 'remove', 'rename', 'backup', 'import'], live: ['own', 'auto', 'away'], ask: [], poke: [], say: [], type: [], call: RUN,
   // heard：听到一句。个数是他说了几毫秒，用时是从说完到变成字。here 在他设备上听写的，net 中转听写的，own 用他自己的 key 听写的，none 有声音但没有话，miss 没听成
-  // turn：这一句的下场，用时是从他说完到有回应。said 导师说的话，local 程序替它回的一句，aside 当成旁边的人在聊天，join 他接着又说了一句、两句一起答，none 什么都没有，fail 出错
+  // turn：这一句的下场，用时是从他说完到有回应。said 导师说的话，local 程序替它回的一句，aside 像是在跟旁边的人说话、没有接，join 他接着又说了一句、两句一起答，none 什么都没有，fail 出错
   // voice：有没有真的放出声音，用时是等了多久才出声；none：叫它念了，没有声音。每次打开对话只有头一句有，后来变了才再有一条：念了几句、念了多久，能看出他答得对不对，所以不记
   heard: ['here', 'net', 'own', 'none', 'miss'], turn: ['said', 'local', 'aside', 'join', 'none', 'fail'], voice: ['ok', 'none'],
   // mode：开对话时开着哪几样。sound：在设置里试听，他说听到没有；none 是系统没念出来

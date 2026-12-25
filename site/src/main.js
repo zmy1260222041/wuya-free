@@ -171,8 +171,6 @@ const ai = new Assistant({
     if (plat.free && e.code === 'quota') { setLive(false); return toast(e.hint, '去设置', settings, 12000); }      // 免费的用完了：今天不会再有回答，整个关掉，也不再收音
     if (cfgBad && plat.usesKeys) return toast(e.hint, '去设置', settings, 9000); line.say(e.code === 'mic' && on && !e.offline ? e.hint.replace(/[。.]?$/, WRITE()) : e.hint, true, false);      // 出错也走这一行。只有要他去改设置的才给按钮
   },
-  /** 听着像旁边的人在说话：不出声，但要让他知道听见了 */
-  aside() { line.tip('听到了，不确定是不是在跟我说，先没接。要问我，叫一声「导师」', { ms: 7000 }); },
   /** 一分钟里说得太密，先攒着 */
   rush() { line.tip('听到了。说得有点快，先攒着，过一会儿一起答你', { ms: 30000 }); },
   /** 叫系统念，它没出声。说一次就够，字都在屏幕上 */
